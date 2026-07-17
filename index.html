@@ -36,7 +36,7 @@
                 <div class="function-header">
                     <div class="function-title">
                         <span class="color-indicator" id="indicator-f"></span>
-                        <strong>f(x)</strong>
+                        <input type="text" id="name-f" class="name-input" value="f">
                     </div>
                     <label class="toggle-switch" title="Enable/Disable f(x)">
                         <input type="checkbox" id="enable-f" checked>
@@ -51,7 +51,7 @@
                 <div class="function-header">
                     <div class="function-title">
                         <span class="color-indicator" id="indicator-g"></span>
-                        <strong>g(x)</strong>
+                        <input type="text" id="name-g" class="name-input" value="g">
                     </div>
                     <label class="toggle-switch" title="Enable/Disable g(x)">
                         <input type="checkbox" id="enable-g">
@@ -80,7 +80,7 @@
                         <div class="function-header">
                             <div class="function-title">
                                 <span class="color-indicator" id="indicator-h"></span>
-                                <strong>h(x)</strong>
+                                <input type="text" id="name-h" class="name-input" value="h">
                             </div>
                             <label class="toggle-switch" title="Enable Composition">
                                 <input type="checkbox" id="enable-h">
@@ -150,6 +150,9 @@
                     
                     <button id="reset-view-btn" class="secondary-btn sec-margin-top">
                         <span class="material-symbols-outlined">center_focus_strong</span> RESET VIEW
+                    </button>
+                    <button id="clear-storage-btn" class="secondary-btn sec-margin-top" style="color: #e64a19; border-color: #e64a19;">
+                        <span class="material-symbols-outlined">delete</span> CLEAR STORAGE
                     </button>
                 </div>
             </div>

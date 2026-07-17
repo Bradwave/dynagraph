@@ -2,9 +2,9 @@
 
 const State = {
     functions: {
-        f: { enabled: true, expr: 'x + 1', color: '#1484e6', compiled: null },
-        g: { enabled: false, expr: 'x^2 / 2', color: '#e64a19', compiled: null },
-        h: { enabled: false, expr: 'sin(x)', color: '#4caf50', compiled: null } // composition
+        f: { enabled: true, expr: 'x + 1', color: '#1484e6', compiled: null, name: 'f' },
+        g: { enabled: false, expr: 'x^2 / 2', color: '#e64a19', compiled: null, name: 'g' },
+        h: { enabled: false, expr: 'sin(x)', color: '#4caf50', compiled: null, name: 'h' } // composition
     },
     // Harmonious predefined palette
     palette: [
@@ -50,15 +50,98 @@ const State = {
 let canvas, ctx;
 let activeColorTarget = null;
 
+function shadeColor(color, percent) {
+    let R = parseInt(color.substring(1,3),16);
+    let G = parseInt(color.substring(3,5),16);
+    let B = parseInt(color.substring(5,7),16);
+
+    R = parseInt(R * (100 + percent) / 100);
+    G = parseInt(G * (100 + percent) / 100);
+    B = parseInt(B * (100 + percent) / 100);
+
+    R = (R<255)?R:255;  
+    G = (G<255)?G:255;  
+    B = (B<255)?B:255;  
+
+    let RR = ((R.toString(16).length==1)?"0"+R.toString(16):R.toString(16));
+    let GG = ((G.toString(16).length==1)?"0"+G.toString(16):G.toString(16));
+    let BB = ((B.toString(16).length==1)?"0"+B.toString(16):B.toString(16));
+
+    return "#"+RR+GG+BB;
+}
+
+let saveTimeout = null;
+function scheduleSave() {
+    if (!saveTimeout) {
+        saveTimeout = setTimeout(() => {
+            saveState();
+            saveTimeout = null;
+        }, 500);
+    }
+}
+
+function saveState() {
+    const s = { 
+        options: State.options, view: State.view, inputs: State.inputs, linkInputs: State.linkInputs,
+        functions: {
+            f: { enabled: State.functions.f.enabled, expr: State.functions.f.expr, color: State.functions.f.color, name: State.functions.f.name },
+            g: { enabled: State.functions.g.enabled, expr: State.functions.g.expr, color: State.functions.g.color, name: State.functions.g.name },
+            h: { enabled: State.functions.h.enabled, expr: State.functions.h.expr, color: State.functions.h.color, name: State.functions.h.name }
+        }
+    };
+    localStorage.setItem('dynagraph_state', JSON.stringify(s));
+}
+
+function loadState() {
+    const saved = localStorage.getItem('dynagraph_state');
+    if (saved) {
+        try {
+            const parsed = JSON.parse(saved);
+            Object.assign(State.options, parsed.options);
+            Object.assign(State.view, parsed.view);
+            Object.assign(State.inputs, parsed.inputs);
+            State.linkInputs = parsed.linkInputs;
+            ['f', 'g', 'h'].forEach(k => {
+                if (parsed.functions[k]) Object.assign(State.functions[k], parsed.functions[k]);
+            });
+        } catch (e) { console.error("Failed to load state", e); }
+    }
+}
+
+function updateUIFromState() {
+    ['f', 'g', 'h'].forEach(k => {
+        document.getElementById(`input-${k}`).value = State.functions[k].expr;
+        const nameEl = document.getElementById(`name-${k}`);
+        if(nameEl) nameEl.value = State.functions[k].name;
+        document.getElementById(`enable-${k}`).checked = State.functions[k].enabled;
+        document.getElementById(`indicator-${k}`).style.backgroundColor = State.functions[k].color;
+    });
+    document.getElementById('composition-options').style.display = State.functions.h.enabled ? 'flex' : 'none';
+    document.getElementById('link-inputs').checked = State.linkInputs;
+    document.getElementById('comp-connection-type').value = State.options.compConnection;
+    document.getElementById('enable-sampling').checked = State.options.sampling;
+    document.getElementById('sampling-density').value = State.options.samplingDensity;
+    document.getElementById('density-display').innerText = State.options.samplingDensity;
+    const sub = document.getElementById('sampling-density').parentElement;
+    if (State.options.sampling) sub.classList.add('active');
+    else sub.classList.remove('active');
+    document.getElementById('enable-trace').checked = State.options.trace;
+    document.getElementById('sync-resize').checked = State.options.syncResize;
+    document.getElementById('axis-distance').value = State.options.axisDistance;
+}
+
 // Initialization
 function init() {
     canvas = document.getElementById('dynagraph-canvas');
     ctx = canvas.getContext('2d');
     
+    loadState();
+    
     resizeCanvas();
     window.addEventListener('resize', resizeCanvas);
     
     initUI();
+    updateUIFromState();
     compileMath();
     
     // Start render loop
@@ -109,6 +192,14 @@ function initUI() {
             compileMath();
             clearTraces();
         });
+        
+        // Name input
+        const nameEl = document.getElementById(`name-${key}`);
+        if(nameEl) {
+            nameEl.addEventListener('input', (e) => {
+                State.functions[key].name = e.target.value;
+            });
+        }
 
         // Toggle
         const toggleEl = document.getElementById(`enable-${key}`);
@@ -186,7 +277,16 @@ function initUI() {
         State.inputs.f = 1.0;
         State.inputs.g = 1.0;
         clearTraces();
+        updateUIFromState();
     });
+
+    const clearBtn = document.getElementById('clear-storage-btn');
+    if (clearBtn) {
+        clearBtn.addEventListener('click', () => {
+            localStorage.removeItem('dynagraph_state');
+            location.reload();
+        });
+    }
 
     // Color Picker Modal
     const modal = document.getElementById('color-palette-modal');
@@ -462,13 +562,16 @@ function render() {
     }
     
     // Draw Axes
-    drawAxis(y1, "Input (x)", State.view.scaleInput);
     if (numAxes === 2) {
-        drawAxis(y2, "Output", State.options.syncResize ? State.view.scaleInput : State.view.scaleF); // Simplified scale
+        drawAxis(y1, "IN", State.view.scaleInput);
+        drawAxis(y2, "OUT", State.options.syncResize ? State.view.scaleInput : State.view.scaleF); // Simplified scale
     } else {
-        drawAxis(y2, "Intermediate", State.options.syncResize ? State.view.scaleInput : State.view.scaleF);
-        drawAxis(y3, "Composition Output", State.options.syncResize ? State.view.scaleInput : State.view.scaleH);
+        drawAxis(y1, "IN 1", State.view.scaleInput);
+        drawAxis(y2, "OUT 1 / IN 2", State.options.syncResize ? State.view.scaleInput : State.view.scaleF);
+        drawAxis(y3, "OUT 2", State.options.syncResize ? State.view.scaleInput : State.view.scaleH);
     }
+    
+    let lastCompY = null;
     
     // Draw Functions
     ['g', 'f'].forEach(key => {
@@ -491,25 +594,52 @@ function render() {
         
         // Main Arrow
         const outX = evalFunc(key, inputX);
-        drawDynagraphPair(inputX, outX, y1, y2, scaleIn, scaleOut, color, true);
+        const name = State.functions[key].name;
+        const inStr = inputX.toFixed(2);
+        const outStr = isNaN(outX) ? "NaN" : outX.toFixed(2);
+        const labelTop = inStr;
+        const labelBottom = `${name}(${inStr}) = ${outStr}`;
+        
+        const isCompEnabled = State.functions.h.enabled;
+        
+        drawDynagraphPair(inputX, outX, y1, y2, scaleIn, scaleOut, color, true, false, labelTop, isCompEnabled ? null : labelBottom, isCompEnabled, color);
         
         // Composition
-        if (State.functions.h.enabled) {
+        if (isCompEnabled) {
             const outH = evalFunc('h', outX);
             const scaleH = State.options.syncResize ? State.view.scaleInput : State.view.scaleH;
-            const compColor = State.functions.h.color;
+            
+            let compColor = State.functions.h.color;
+            if (key === 'g') {
+                compColor = shadeColor(compColor, -40); // darker for g
+            }
+            
+            const nameH = State.functions.h.name;
+            const outHStr = isNaN(outH) ? "NaN" : outH.toFixed(2);
+            
+            const compLabel = `${nameH}(${name}(${inStr}))=${nameH}(${outStr})=${outHStr}`;
+            
+            const pxOutH = logicXToPx(outH, scaleH);
+            let yOffset = 15;
+            if (lastCompY !== null) {
+                if (Math.abs(pxOutH - lastCompY.x) < 80) {
+                    yOffset = 30; // push label further down to prevent overlap
+                }
+            }
+            lastCompY = { x: pxOutH };
             
             // Connection logic
             const conn = State.options.compConnection;
             if (conn === '2_to_3' || conn === 'both') {
-                drawDynagraphPair(outX, outH, y2, y3, scaleOut, scaleH, compColor, true, true);
+                drawDynagraphPair(outX, outH, y2, y3, scaleOut, scaleH, compColor, true, true, null, compLabel, false, compColor, yOffset);
             }
             if (conn === '1_to_3' || conn === 'both') {
-                drawDynagraphPair(inputX, outH, y1, y3, scaleIn, scaleH, color, true, true);
+                drawDynagraphPair(inputX, outH, y1, y3, scaleIn, scaleH, color, true, true, null, conn === '1_to_3' ? compLabel : null, false, compColor, yOffset);
             }
         }
     });
 
+    scheduleSave();
     requestAnimationFrame(render);
 }
 
@@ -555,7 +685,7 @@ function drawAxis(y, label, scale) {
     ctx.fillText(label, 10, y - 5);
 }
 
-function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, color, isMain, isComp = false) {
+function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, color, isMain, isComp = false, labelTop = null, labelBottom = null, isIntermediate = false, labelColor = null, labelOffset = 15) {
     const pxIn = logicXToPx(logicIn, scaleIn);
     
     // Draw Input point
@@ -563,6 +693,16 @@ function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, color, 
     ctx.beginPath();
     ctx.arc(pxIn, y1, isMain ? 6 : 3, 0, Math.PI * 2);
     ctx.fill();
+    
+    if (isMain) {
+        ctx.fillStyle = labelColor || color;
+        ctx.font = '12px "Space Mono"';
+        ctx.textAlign = 'center';
+        if (labelTop) {
+            ctx.textBaseline = 'bottom';
+            ctx.fillText(labelTop, pxIn, y1 - 10);
+        }
+    }
     
     if (isNaN(logicOut)) {
         // Out of domain - draw cross at input
@@ -579,9 +719,26 @@ function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, color, 
     const pxOut = logicXToPx(logicOut, scaleOut);
     
     // Output point
-    ctx.beginPath();
-    ctx.arc(pxOut, y2, isMain ? 6 : 3, 0, Math.PI * 2);
-    ctx.fill();
+    if (isIntermediate) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(pxOut, y2, isMain ? 6 : 3, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#fff'; // outline fill
+        ctx.fill();
+    } else {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(pxOut, y2, isMain ? 6 : 3, 0, Math.PI * 2);
+        ctx.fill();
+    }
+    
+    if (isMain && labelBottom) {
+        ctx.fillStyle = labelColor || color;
+        ctx.textBaseline = 'top';
+        ctx.fillText(labelBottom, pxOut, y2 + labelOffset);
+    }
     
     // Arrow
     ctx.strokeStyle = color;
