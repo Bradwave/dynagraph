@@ -44,6 +44,10 @@ const State = {
         startX: 0,
         startInput: 0,
         isShift: false
+    },
+    hoverState: {
+        target: null,
+        axisTarget: null
     }
 };
 
@@ -116,17 +120,30 @@ function updateUIFromState() {
         document.getElementById(`enable-${k}`).checked = State.functions[k].enabled;
         document.getElementById(`indicator-${k}`).style.backgroundColor = State.functions[k].color;
     });
+    
+    const traceBtn = document.getElementById('btn-trace');
+    if(traceBtn) {
+        if(State.options.trace) traceBtn.classList.add('active');
+        else traceBtn.classList.remove('active');
+    }
+    
+    const sampBtn = document.getElementById('btn-sampling');
+    if(sampBtn) {
+        if(State.options.sampling) sampBtn.classList.add('active');
+        else sampBtn.classList.remove('active');
+    }
+    
+    const syncBtn = document.getElementById('btn-sync');
+    if(syncBtn) {
+        if(State.options.syncResize) syncBtn.classList.add('active');
+        else syncBtn.classList.remove('active');
+    }
+
     document.getElementById('composition-options').style.display = State.functions.h.enabled ? 'flex' : 'none';
     document.getElementById('link-inputs').checked = State.linkInputs;
     document.getElementById('comp-connection-type').value = State.options.compConnection;
-    document.getElementById('enable-sampling').checked = State.options.sampling;
     document.getElementById('sampling-density').value = State.options.samplingDensity;
     document.getElementById('density-display').innerText = State.options.samplingDensity;
-    const sub = document.getElementById('sampling-density').parentElement;
-    if (State.options.sampling) sub.classList.add('active');
-    else sub.classList.remove('active');
-    document.getElementById('enable-trace').checked = State.options.trace;
-    document.getElementById('sync-resize').checked = State.options.syncResize;
     document.getElementById('axis-distance').value = State.options.axisDistance;
 }
 
@@ -158,34 +175,23 @@ function resizeCanvas() {
 
 // UI Setup
 function initUI() {
-    // Collapsibles
-    document.querySelectorAll('.section-header-collapsible').forEach(header => {
-        header.addEventListener('click', () => {
-            const targetId = header.getAttribute('data-target');
-            const content = document.getElementById(targetId);
-            const icon = header.querySelector('.dropdown-icon');
-            if (content.classList.contains('expanded')) {
-                content.classList.remove('expanded');
-                icon.classList.add('collapsed');
-            } else {
-                content.classList.add('expanded');
-                icon.classList.remove('collapsed');
-            }
+    // Settings Menu Toggle
+    const settingsBtn = document.getElementById('btn-settings');
+    const settingsMenu = document.getElementById('settings-menu');
+    if (settingsBtn) {
+        settingsBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            settingsMenu.classList.toggle('hidden');
         });
-    });
-
-    // Sidebar Toggle
-    const toggleBtn = document.getElementById('toggle-sidebar-btn');
-    if (toggleBtn) {
-        toggleBtn.addEventListener('click', () => {
-            document.body.classList.toggle('sidebar-collapsed');
-            resizeCanvas();
+        document.addEventListener('click', (e) => {
+            if (!settingsMenu.contains(e.target) && !settingsBtn.contains(e.target)) {
+                settingsMenu.classList.add('hidden');
+            }
         });
     }
 
     // Function inputs
     ['f', 'g', 'h'].forEach(key => {
-        // Text input
         const inputEl = document.getElementById(`input-${key}`);
         inputEl.addEventListener('input', (e) => {
             State.functions[key].expr = e.target.value;
@@ -193,7 +199,6 @@ function initUI() {
             clearTraces();
         });
         
-        // Name input
         const nameEl = document.getElementById(`name-${key}`);
         if(nameEl) {
             nameEl.addEventListener('input', (e) => {
@@ -201,23 +206,50 @@ function initUI() {
             });
         }
 
-        // Toggle
         const toggleEl = document.getElementById(`enable-${key}`);
         toggleEl.addEventListener('change', (e) => {
             State.functions[key].enabled = e.target.checked;
-            if (key === 'h') {
-                document.getElementById('composition-options').style.display = e.target.checked ? 'flex' : 'none';
-            }
+            updateUIFromState();
             clearTraces();
         });
 
-        // Color indicator
         const indEl = document.getElementById(`indicator-${key}`);
         indEl.style.backgroundColor = State.functions[key].color;
         indEl.addEventListener('click', () => openColorPicker(key));
     });
 
-    // Link Inputs
+    // Options Buttons
+    const btnTrace = document.getElementById('btn-trace');
+    if(btnTrace) {
+        btnTrace.addEventListener('click', () => {
+            State.options.trace = !State.options.trace;
+            if (!State.options.trace) clearTraces();
+            updateUIFromState();
+        });
+    }
+    
+    const btnSamp = document.getElementById('btn-sampling');
+    if(btnSamp) {
+        btnSamp.addEventListener('click', () => {
+            State.options.sampling = !State.options.sampling;
+            updateUIFromState();
+        });
+    }
+
+    const btnSync = document.getElementById('btn-sync');
+    if(btnSync) {
+        btnSync.addEventListener('click', () => {
+            State.options.syncResize = !State.options.syncResize;
+            if (State.options.syncResize) {
+                State.view.scaleF = State.view.scaleInput;
+                State.view.scaleG = State.view.scaleInput;
+                State.view.scaleH = State.view.scaleInput;
+            }
+            updateUIFromState();
+        });
+    }
+
+    // Floating Menu Inputs
     document.getElementById('link-inputs').addEventListener('change', (e) => {
         State.linkInputs = e.target.checked;
         if (State.linkInputs) {
@@ -226,41 +258,13 @@ function initUI() {
         }
     });
 
-    // Composition Options
     document.getElementById('comp-connection-type').addEventListener('change', (e) => {
         State.options.compConnection = e.target.value;
-    });
-
-    // Options Toggles
-    const updateSamplingSubcontrol = () => {
-        const sub = document.getElementById('sampling-density').parentElement;
-        if (State.options.sampling) sub.classList.add('active');
-        else sub.classList.remove('active');
-    };
-
-    document.getElementById('enable-sampling').addEventListener('change', (e) => {
-        State.options.sampling = e.target.checked;
-        updateSamplingSubcontrol();
     });
     
     document.getElementById('sampling-density').addEventListener('input', (e) => {
         State.options.samplingDensity = parseInt(e.target.value);
         document.getElementById('density-display').innerText = e.target.value;
-    });
-
-    document.getElementById('enable-trace').addEventListener('change', (e) => {
-        State.options.trace = e.target.checked;
-        if (!State.options.trace) clearTraces();
-    });
-
-    document.getElementById('sync-resize').addEventListener('change', (e) => {
-        State.options.syncResize = e.target.checked;
-        if (e.target.checked) {
-            // sync scales to input scale
-            State.view.scaleF = State.view.scaleInput;
-            State.view.scaleG = State.view.scaleInput;
-            State.view.scaleH = State.view.scaleInput;
-        }
     });
 
     document.getElementById('axis-distance').addEventListener('input', (e) => {
@@ -453,9 +457,66 @@ function handlePointerDown(e) {
 }
 
 function handlePointerMove(e) {
-    if (!State.dragState.active) return;
     const rect = canvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+
+    if (!State.dragState.active) {
+        // Handle hovering logic
+        const centerY = canvas.clientHeight / 2;
+        const numAxes = (State.functions.h.enabled && (State.functions.f.enabled || State.functions.g.enabled)) ? 3 : 2;
+        
+        let y1, y2, y3;
+        const d = State.options.axisDistance;
+        if (numAxes === 2) {
+            y1 = centerY - d/2;
+            y2 = centerY + d/2;
+        } else {
+            y1 = centerY - d;
+            y2 = centerY;
+            y3 = centerY + d;
+        }
+
+        const hitRadius = 20;
+        const hitArea = 40;
+        
+        let newHoverTarget = null;
+        let newHoverAxis = null;
+        
+        if (e.shiftKey) {
+            if (Math.abs(y - y2) < hitArea) {
+                newHoverAxis = 'output';
+            } else if (numAxes === 3 && Math.abs(y - y3) < hitArea) {
+                newHoverAxis = 'comp';
+            } else if (Math.abs(y - y1) < hitArea) {
+                newHoverAxis = 'input';
+            }
+        } else if (Math.abs(y - y1) < hitRadius) {
+            const pxF = logicXToPx(State.inputs.f, State.view.scaleInput);
+            const pxG = logicXToPx(State.inputs.g, State.view.scaleInput);
+            if (State.functions.f.enabled && Math.abs(x - pxF) < hitRadius) {
+                newHoverTarget = 'f';
+            } else if (State.functions.g.enabled && Math.abs(x - pxG) < hitRadius && !State.linkInputs) {
+                newHoverTarget = 'g';
+            }
+        }
+
+        State.hoverState.target = newHoverTarget;
+        State.hoverState.axisTarget = newHoverAxis;
+
+        // Update cursor
+        if (State.hoverState.target) {
+            canvas.style.cursor = 'grab';
+        } else if (State.hoverState.axisTarget) {
+            canvas.style.cursor = 'col-resize';
+        } else {
+            canvas.style.cursor = 'default';
+        }
+        return;
+    }
+
+    // if dragging
+    canvas.style.cursor = State.dragState.target ? 'grabbing' : (State.dragState.isShift ? 'col-resize' : 'grabbing');
 
     if (State.dragState.target) {
         // Move input dot
@@ -470,7 +531,6 @@ function handlePointerMove(e) {
         
         // Add trace point
         if (State.options.trace) {
-            // We'll record trace during render or here
             const k = State.dragState.target;
             const res = evalFunc(k, newLogicX);
             State.traces[k].push({in: newLogicX, out: res});
@@ -513,6 +573,7 @@ function handlePointerUp() {
     State.dragState.active = false;
     State.dragState.target = null;
     State.dragState.axisTarget = null;
+    canvas.style.cursor = 'default';
 }
 
 // Basic Touch Handlers (Mapping to pointer logic)
@@ -561,14 +622,21 @@ function render() {
         y3 = centerY + d;
     }
     
+    const isAxisActive = (name) => {
+        const h = State.dragState.active ? State.dragState.axisTarget : State.hoverState.axisTarget;
+        if (!h || h === 'pan') return false;
+        if (State.options.syncResize) return true;
+        return h === name;
+    };
+    
     // Draw Axes
     if (numAxes === 2) {
-        drawAxis(y1, "IN", State.view.scaleInput);
-        drawAxis(y2, "OUT", State.options.syncResize ? State.view.scaleInput : State.view.scaleF); // Simplified scale
+        drawAxis(y1, "IN", State.view.scaleInput, isAxisActive('input'));
+        drawAxis(y2, "OUT", State.options.syncResize ? State.view.scaleInput : State.view.scaleF, isAxisActive('output'));
     } else {
-        drawAxis(y1, "IN 1", State.view.scaleInput);
-        drawAxis(y2, "OUT 1 / IN 2", State.options.syncResize ? State.view.scaleInput : State.view.scaleF);
-        drawAxis(y3, "OUT 2", State.options.syncResize ? State.view.scaleInput : State.view.scaleH);
+        drawAxis(y1, "IN 1", State.view.scaleInput, isAxisActive('input'));
+        drawAxis(y2, "OUT 1 / IN 2", State.options.syncResize ? State.view.scaleInput : State.view.scaleF, isAxisActive('output'));
+        drawAxis(y3, "OUT 2", State.options.syncResize ? State.view.scaleInput : State.view.scaleH, isAxisActive('comp'));
     }
     
     let lastCompY = null;
@@ -601,8 +669,9 @@ function render() {
         const labelBottom = `${name}(${inStr}) = ${outStr}`;
         
         const isCompEnabled = State.functions.h.enabled;
+        const isHovered = (State.hoverState.target === key || State.dragState.target === key);
         
-        drawDynagraphPair(inputX, outX, y1, y2, scaleIn, scaleOut, color, true, false, labelTop, isCompEnabled ? null : labelBottom, isCompEnabled, color);
+        drawDynagraphPair(inputX, outX, y1, y2, scaleIn, scaleOut, color, true, false, labelTop, isCompEnabled ? null : labelBottom, isCompEnabled, color, 15, isHovered);
         
         // Composition
         if (isCompEnabled) {
@@ -631,10 +700,10 @@ function render() {
             // Connection logic
             const conn = State.options.compConnection;
             if (conn === '2_to_3' || conn === 'both') {
-                drawDynagraphPair(outX, outH, y2, y3, scaleOut, scaleH, compColor, true, true, null, compLabel, false, compColor, yOffset);
+                drawDynagraphPair(outX, outH, y2, y3, scaleOut, scaleH, compColor, true, true, null, compLabel, false, compColor, yOffset, false);
             }
             if (conn === '1_to_3' || conn === 'both') {
-                drawDynagraphPair(inputX, outH, y1, y3, scaleIn, scaleH, color, true, true, null, conn === '1_to_3' ? compLabel : null, false, compColor, yOffset);
+                drawDynagraphPair(inputX, outH, y1, y3, scaleIn, scaleH, color, true, true, null, conn === '1_to_3' ? compLabel : null, false, compColor, yOffset, false);
             }
         }
     });
@@ -643,13 +712,13 @@ function render() {
     requestAnimationFrame(render);
 }
 
-function drawAxis(y, label, scale) {
+function drawAxis(y, label, scale, isHovered = false) {
     const w = canvas.clientWidth;
     ctx.beginPath();
     ctx.moveTo(0, y);
     ctx.lineTo(w, y);
-    ctx.strokeStyle = '#cfcfcf';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = isHovered ? '#1484e6' : '#cfcfcf';
+    ctx.lineWidth = isHovered ? 4 : 2;
     ctx.stroke();
     
     // Ticks
@@ -685,13 +754,13 @@ function drawAxis(y, label, scale) {
     ctx.fillText(label, 10, y - 5);
 }
 
-function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, color, isMain, isComp = false, labelTop = null, labelBottom = null, isIntermediate = false, labelColor = null, labelOffset = 15) {
+function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, color, isMain, isComp = false, labelTop = null, labelBottom = null, isIntermediate = false, labelColor = null, labelOffset = 15, isHovered = false) {
     const pxIn = logicXToPx(logicIn, scaleIn);
     
     // Draw Input point
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.arc(pxIn, y1, isMain ? 6 : 3, 0, Math.PI * 2);
+    ctx.arc(pxIn, y1, isMain ? (isHovered ? 10 : 6) : 3, 0, Math.PI * 2);
     ctx.fill();
     
     if (isMain) {

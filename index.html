@@ -19,48 +19,77 @@
 <body>
     <div class="app-container">
         
-        <!-- Sidebar Toggle for Desktop -->
-        <button id="toggle-sidebar-btn" title="Toggle Sidebar">
-            <span class="material-symbols-outlined">chevron_left</span>
-        </button>
-
-        <!-- Sidebar / Settings Panel -->
-        <aside class="sidebar" id="main-sidebar">
-            <header>
-                <h1>DYNAGRAPHS</h1>
-                <p>Function visualization</p>
-            </header>
-
-            <!-- Function f(x) -->
-            <div class="function-card" id="card-f">
-                <div class="function-header">
-                    <div class="function-title">
-                        <span class="color-indicator" id="indicator-f"></span>
-                        <input type="text" id="name-f" class="name-input" value="f">
-                    </div>
-                    <label class="toggle-switch" title="Enable/Disable f(x)">
+        <!-- Main Canvas Area -->
+        <main class="canvas-wrapper">
+            <canvas id="dynagraph-canvas"></canvas>
+            
+            <!-- Hints -->
+            <div id="hint-overlay" class="hint-overlay">
+                <span class="hint-desktop">Drag points • Shift+Hover/Drag to Resize Axis • Scroll to Pan</span>
+                <span class="hint-mobile">Drag points • Pinch to Resize Axis • 2-finger Drag to Pan</span>
+            </div>
+        </main>
+        
+        <!-- Bottom Panel -->
+        <footer class="bottom-panel">
+            <div class="functions-container">
+                <!-- Function f(x) -->
+                <div class="minimal-func" id="func-f">
+                    <span class="color-indicator" id="indicator-f"></span>
+                    <input type="text" id="name-f" class="name-input minimal" value="f">
+                    <input type="text" id="input-f" class="math-input minimal" value="x + 1" placeholder="f(x)">
+                    <label class="toggle-switch small" title="Enable f(x)">
                         <input type="checkbox" id="enable-f" checked>
                         <span class="slider"></span>
                     </label>
                 </div>
-                <input type="text" id="input-f" class="math-input" value="x + 1" placeholder="e.g. sin(x)">
-            </div>
 
-            <!-- Function g(x) -->
-            <div class="function-card" id="card-g">
-                <div class="function-header">
-                    <div class="function-title">
-                        <span class="color-indicator" id="indicator-g"></span>
-                        <input type="text" id="name-g" class="name-input" value="g">
-                    </div>
-                    <label class="toggle-switch" title="Enable/Disable g(x)">
+                <!-- Function g(x) -->
+                <div class="minimal-func" id="func-g">
+                    <span class="color-indicator" id="indicator-g"></span>
+                    <input type="text" id="name-g" class="name-input minimal" value="g">
+                    <input type="text" id="input-g" class="math-input minimal" value="x^2 / 2" placeholder="g(x)">
+                    <label class="toggle-switch small" title="Enable g(x)">
                         <input type="checkbox" id="enable-g">
                         <span class="slider"></span>
                     </label>
                 </div>
-                <input type="text" id="input-g" class="math-input" value="x^2 / 2" placeholder="e.g. x^2">
+
+                <!-- Composition h(x) -->
+                <div class="minimal-func" id="func-h">
+                    <span class="color-indicator" id="indicator-h"></span>
+                    <input type="text" id="name-h" class="name-input minimal" value="h">
+                    <input type="text" id="input-h" class="math-input minimal" value="sin(x)" placeholder="h(x)">
+                    <label class="toggle-switch small" title="Enable h(x)">
+                        <input type="checkbox" id="enable-h">
+                        <span class="slider"></span>
+                    </label>
+                </div>
             </div>
 
+            <div class="options-container">
+                <button id="btn-trace" class="icon-btn toggle-btn" title="Trace input movement">
+                    <span class="material-symbols-outlined">animation</span>
+                </button>
+                <button id="btn-sampling" class="icon-btn toggle-btn" title="Enable sampling">
+                    <span class="material-symbols-outlined">more_horiz</span>
+                </button>
+                <button id="btn-sync" class="icon-btn toggle-btn active" title="Sync axis resizing">
+                    <span class="material-symbols-outlined">link</span>
+                </button>
+                <div class="divider"></div>
+                <button id="btn-settings" class="icon-btn" title="Settings">
+                    <span class="material-symbols-outlined">settings</span>
+                </button>
+            </div>
+        </footer>
+
+        <!-- Floating Settings Menu -->
+        <div id="settings-menu" class="floating-menu hidden">
+            <div class="control-group">
+                <div class="control-label">Sampling Density (<span id="density-display">10</span>)</div>
+                <input type="range" id="sampling-density" min="2" max="50" value="10" step="1">
+            </div>
             <div class="control-group control-group-row">
                 <div class="control-label">Link Inputs</div>
                 <label class="toggle-switch">
@@ -68,112 +97,28 @@
                     <span class="slider"></span>
                 </label>
             </div>
-
-            <!-- Composition h(x) -->
-            <div class="section-header-collapsible expanded" data-target="composition-wrapper">
-                <div class="section-title section-title-clean">Composition</div>
-                <span class="material-symbols-outlined dropdown-icon">expand_more</span>
+            <div class="control-group">
+                <div class="control-label">Axis Vertical Spacing</div>
+                <input type="range" id="axis-distance" min="50" max="300" value="150" step="10">
             </div>
-            <div id="composition-wrapper" class="collapsible-content expanded">
-                <div class="collapsible-inner">
-                    <div class="function-card" id="card-h">
-                        <div class="function-header">
-                            <div class="function-title">
-                                <span class="color-indicator" id="indicator-h"></span>
-                                <input type="text" id="name-h" class="name-input" value="h">
-                            </div>
-                            <label class="toggle-switch" title="Enable Composition">
-                                <input type="checkbox" id="enable-h">
-                                <span class="slider"></span>
-                            </label>
-                        </div>
-                        <input type="text" id="input-h" class="math-input" value="sin(x)" placeholder="Compose with h(x)">
-                        
-                        <div class="control-group sec-margin-top" id="composition-options" style="display: none;">
-                            <div class="control-label">Connection arrows:</div>
-                            <select id="comp-connection-type" class="styled-select">
-                                <option value="2_to_3">2nd to 3rd axis (Default)</option>
-                                <option value="1_to_3">1st to 3rd axis directly</option>
-                                <option value="both">Show both</option>
-                            </select>
-                        </div>
-                    </div>
-                </div>
+            <div class="control-group" id="composition-options" style="display: none;">
+                <div class="control-label">Connection arrows:</div>
+                <select id="comp-connection-type" class="styled-select">
+                    <option value="2_to_3">2nd to 3rd axis (Default)</option>
+                    <option value="1_to_3">1st to 3rd axis directly</option>
+                    <option value="both">Show both</option>
+                </select>
             </div>
-
-            <!-- Visualization Options -->
-            <div class="section-header-collapsible expanded" data-target="visualization-wrapper">
-                <div class="section-title section-title-clean">Visualization & Options</div>
-                <span class="material-symbols-outlined dropdown-icon">expand_more</span>
+            <hr>
+            <div style="display: flex; gap: 10px; margin-top: 10px;">
+                <button id="reset-view-btn" class="secondary-btn small-btn" style="flex: 1;">
+                    <span class="material-symbols-outlined" style="font-size: 16px;">center_focus_strong</span> RESET
+                </button>
+                <button id="clear-storage-btn" class="secondary-btn small-btn" style="flex: 1; color: #e64a19; border-color: #e64a19;">
+                    <span class="material-symbols-outlined" style="font-size: 16px;">delete</span> CLEAR
+                </button>
             </div>
-            
-            <div id="visualization-wrapper" class="collapsible-content expanded">
-                <div class="collapsible-inner">
-                    <!-- Sampling -->
-                    <div class="control-group">
-                        <div class="control-group-row">
-                            <div class="control-label">Enable Sampling</div>
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="enable-sampling">
-                                <span class="slider"></span>
-                            </label>
-                        </div>
-                        <div class="sub-control">
-                            <div class="control-label">Sampling Density (<span id="density-display">10</span>)</div>
-                            <input type="range" id="sampling-density" min="2" max="50" value="10" step="1">
-                        </div>
-                    </div>
-
-                    <!-- Tracing -->
-                    <div class="control-group control-group-row">
-                        <div class="control-label">Trace Input Movement</div>
-                        <label class="toggle-switch">
-                            <input type="checkbox" id="enable-trace">
-                            <span class="slider"></span>
-                        </label>
-                    </div>
-
-                    <!-- Sync Resize -->
-                    <div class="control-group control-group-row">
-                        <div class="control-label">Sync Axis Resizing</div>
-                        <label class="toggle-switch">
-                            <input type="checkbox" id="sync-resize" checked>
-                            <span class="slider"></span>
-                        </label>
-                    </div>
-
-                    <!-- Axis Distance -->
-                    <div class="control-group sec-margin-top">
-                        <div class="control-label">Axis Vertical Spacing</div>
-                        <input type="range" id="axis-distance" min="50" max="300" value="150" step="10">
-                    </div>
-                    
-                    <button id="reset-view-btn" class="secondary-btn sec-margin-top">
-                        <span class="material-symbols-outlined">center_focus_strong</span> RESET VIEW
-                    </button>
-                    <button id="clear-storage-btn" class="secondary-btn sec-margin-top" style="color: #e64a19; border-color: #e64a19;">
-                        <span class="material-symbols-outlined">delete</span> CLEAR STORAGE
-                    </button>
-                </div>
-            </div>
-            
-        </aside>
-
-        <!-- Main Canvas Area -->
-        <main class="canvas-wrapper">
-            <canvas id="dynagraph-canvas"></canvas>
-            
-            <!-- Mobile Sidebar Handle -->
-            <div id="mobile-handle">
-                <span class="material-symbols-outlined">drag_handle</span>
-            </div>
-            
-            <!-- Hints -->
-            <div id="hint-overlay" class="hint-overlay">
-                <span class="hint-desktop">Drag points • Shift+Drag to Resize Axis • Scroll to Pan</span>
-                <span class="hint-mobile">Drag points • Pinch to Resize Axis • 2-finger Drag to Pan</span>
-            </div>
-        </main>
+        </div>
         
         <!-- Color Palette Modal -->
         <div id="color-palette-modal" class="modal hidden">
