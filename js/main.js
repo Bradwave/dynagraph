@@ -117,7 +117,19 @@ function updateUIFromState() {
         document.getElementById(`input-${k}`).value = State.functions[k].expr;
         const nameEl = document.getElementById(`name-${k}`);
         if(nameEl) nameEl.value = State.functions[k].name;
-        document.getElementById(`enable-${k}`).checked = State.functions[k].enabled;
+        
+        const box = document.getElementById(`box-${k}`);
+        const visIcon = document.getElementById(`vis-icon-${k}`);
+        if (box && visIcon) {
+            if (State.functions[k].enabled) {
+                box.classList.remove('hidden');
+                visIcon.textContent = 'visibility';
+            } else {
+                box.classList.add('hidden');
+                visIcon.textContent = 'visibility_off';
+            }
+        }
+        
         document.getElementById(`indicator-${k}`).style.backgroundColor = State.functions[k].color;
     });
     
@@ -206,12 +218,14 @@ function initUI() {
             });
         }
 
-        const toggleEl = document.getElementById(`enable-${key}`);
-        toggleEl.addEventListener('change', (e) => {
-            State.functions[key].enabled = e.target.checked;
-            updateUIFromState();
-            clearTraces();
-        });
+        const visBtn = document.getElementById(`vis-${key}`);
+        if (visBtn) {
+            visBtn.addEventListener('click', () => {
+                State.functions[key].enabled = !State.functions[key].enabled;
+                updateUIFromState();
+                clearTraces();
+            });
+        }
 
         const indEl = document.getElementById(`indicator-${key}`);
         indEl.style.backgroundColor = State.functions[key].color;
@@ -640,15 +654,32 @@ function render() {
     }
     
     let lastCompY = null;
+    const formatVal = (v) => isNaN(v) ? "NaN" : v.toFixed(2);
+    
+    // Reset h values display
+    ['f', 'g'].forEach(key => {
+        const inHEl = document.getElementById(`in-val-h-${key}`);
+        const outHEl = document.getElementById(`out-val-h-${key}`);
+        if (inHEl) inHEl.style.display = 'none';
+        if (outHEl) outHEl.style.display = 'none';
+    });
     
     // Draw Functions
     ['g', 'f'].forEach(key => {
+        const inputX = State.inputs[key];
+        const outX = evalFunc(key, inputX);
+        
+        // Update DOM elements for live values
+        const inEl = document.getElementById(`in-val-${key}`);
+        const outEl = document.getElementById(`out-val-${key}`);
+        if (inEl) inEl.innerText = formatVal(inputX);
+        if (outEl) outEl.innerText = formatVal(outX);
+        
         if (!State.functions[key].enabled) return;
         
         const scaleIn = State.view.scaleInput;
         const scaleOut = State.options.syncResize ? State.view.scaleInput : State.view[key === 'f' ? 'scaleF' : 'scaleG'];
         const color = State.functions[key].color;
-        const inputX = State.inputs[key];
         
         // Sampling
         if (State.options.sampling) {
@@ -661,7 +692,6 @@ function render() {
         }
         
         // Main Arrow
-        const outX = evalFunc(key, inputX);
         const name = State.functions[key].name;
         const inStr = inputX.toFixed(2);
         const outStr = isNaN(outX) ? "NaN" : outX.toFixed(2);
@@ -677,6 +707,18 @@ function render() {
         if (isCompEnabled) {
             const outH = evalFunc('h', outX);
             const scaleH = State.options.syncResize ? State.view.scaleInput : State.view.scaleH;
+            
+            // Update live DOM for h
+            const inHEl = document.getElementById(`in-val-h-${key}`);
+            const outHEl = document.getElementById(`out-val-h-${key}`);
+            if (inHEl) {
+                inHEl.innerText = formatVal(outX);
+                inHEl.style.display = 'block';
+            }
+            if (outHEl) {
+                outHEl.innerText = formatVal(outH);
+                outHEl.style.display = 'block';
+            }
             
             let compColor = State.functions.h.color;
             if (key === 'g') {
