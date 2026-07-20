@@ -82,7 +82,7 @@
                         </div>
                         <span class="material-symbols-outlined func-arrow">arrow_right_alt</span>
                         <div class="func-input-group">
-                            <span class="color-indicator" id="indicator-h"></span>
+                            <span class="color-indicator" id="indicator-h" style="visibility: hidden;"></span>
                             <div class="name-wrapper">
                                 <input type="text" id="name-h" class="name-input minimal" value="h">
                                 <span>(x) =</span>
@@ -124,17 +124,7 @@
                 <div class="control-label">Sampling Density (<span id="density-display">10</span>)</div>
                 <input type="range" id="sampling-density" min="2" max="50" value="10" step="1">
             </div>
-            <div class="control-group control-group-row">
-                <div class="control-label">Link Inputs</div>
-                <label class="toggle-switch">
-                    <input type="checkbox" id="link-inputs">
-                    <span class="slider"></span>
-                </label>
-            </div>
-            <div class="control-group">
-                <div class="control-label">Axis Vertical Spacing</div>
-                <input type="range" id="axis-distance" min="50" max="300" value="150" step="10">
-            </div>
+                            <!-- Axis Spacing slider removed -->
             <div class="control-group" id="composition-options" style="display: none;">
                 <div class="control-label">Connection arrows:</div>
                 <select id="comp-connection-type" class="styled-select">

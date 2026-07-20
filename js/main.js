@@ -20,7 +20,6 @@ const State = {
         sampling: false,
         samplingDensity: 10,
         trace: false,
-        syncResize: true,
         axisDistance: 150,
         compConnection: '2_to_3' // '2_to_3', '1_to_3', 'both'
     },
@@ -48,6 +47,14 @@ const State = {
     hoverState: {
         target: null,
         axisTarget: null
+    },
+    pinchState: {
+        active: false,
+        initialDist: 0,
+        initialScale: 0,
+        initialSpacing: 0,
+        axisTarget: null,
+        isVertical: false
     }
 };
 
@@ -147,16 +154,14 @@ function updateUIFromState() {
     
     const syncBtn = document.getElementById('btn-sync');
     if(syncBtn) {
-        if(State.options.syncResize) syncBtn.classList.add('active');
+        if(State.linkInputs) syncBtn.classList.add('active');
         else syncBtn.classList.remove('active');
     }
 
     document.getElementById('composition-options').style.display = State.functions.h.enabled ? 'flex' : 'none';
-    document.getElementById('link-inputs').checked = State.linkInputs;
     document.getElementById('comp-connection-type').value = State.options.compConnection;
     document.getElementById('sampling-density').value = State.options.samplingDensity;
     document.getElementById('density-display').innerText = State.options.samplingDensity;
-    document.getElementById('axis-distance').value = State.options.axisDistance;
 }
 
 // Initialization
@@ -253,25 +258,16 @@ function initUI() {
     const btnSync = document.getElementById('btn-sync');
     if(btnSync) {
         btnSync.addEventListener('click', () => {
-            State.options.syncResize = !State.options.syncResize;
-            if (State.options.syncResize) {
-                State.view.scaleF = State.view.scaleInput;
-                State.view.scaleG = State.view.scaleInput;
-                State.view.scaleH = State.view.scaleInput;
+            State.linkInputs = !State.linkInputs;
+            if (State.linkInputs) {
+                State.inputs.g = State.inputs.f;
+                clearTraces();
             }
             updateUIFromState();
         });
     }
 
     // Floating Menu Inputs
-    document.getElementById('link-inputs').addEventListener('change', (e) => {
-        State.linkInputs = e.target.checked;
-        if (State.linkInputs) {
-            State.inputs.g = State.inputs.f;
-            clearTraces();
-        }
-    });
-
     document.getElementById('comp-connection-type').addEventListener('change', (e) => {
         State.options.compConnection = e.target.value;
     });
@@ -279,10 +275,6 @@ function initUI() {
     document.getElementById('sampling-density').addEventListener('input', (e) => {
         State.options.samplingDensity = parseInt(e.target.value);
         document.getElementById('density-display').innerText = e.target.value;
-    });
-
-    document.getElementById('axis-distance').addEventListener('input', (e) => {
-        State.options.axisDistance = parseInt(e.target.value);
     });
 
     // Reset View
@@ -423,16 +415,27 @@ function handlePointerDown(e) {
     if (e.shiftKey) {
         State.dragState.active = true;
         State.dragState.startX = x;
+        State.dragState.startY = y;
         State.dragState.isShift = true;
+        
+        const edgeArea = 50;
+        if (x < edgeArea || x > rect.width - edgeArea) {
+            State.dragState.axisTarget = 'spacing';
+            State.dragState.startSpacing = State.options.axisDistance;
+            return;
+        }
         
         if (Math.abs(y - y2) < hitArea) {
             State.dragState.axisTarget = 'output';
-            State.dragState.startScale = State.options.syncResize ? State.view.scaleInput : State.view.scaleF;
+            State.dragState.startScale = State.view.scaleF;
         } else if (numAxes === 3 && Math.abs(y - y3) < hitArea) {
             State.dragState.axisTarget = 'comp';
-            State.dragState.startScale = State.options.syncResize ? State.view.scaleInput : State.view.scaleH;
-        } else {
+            State.dragState.startScale = State.view.scaleH;
+        } else if (Math.abs(y - y1) < hitArea) {
             State.dragState.axisTarget = 'input';
+            State.dragState.startScale = State.view.scaleInput;
+        } else if (y > y1 - hitArea && y < (numAxes === 3 ? y3 + hitArea : y2 + hitArea)) {
+            State.dragState.axisTarget = 'all';
             State.dragState.startScale = State.view.scaleInput;
         }
         return;
@@ -498,12 +501,17 @@ function handlePointerMove(e) {
         let newHoverAxis = null;
         
         if (e.shiftKey) {
-            if (Math.abs(y - y2) < hitArea) {
+            const edgeArea = 50;
+            if (x < edgeArea || x > rect.width - edgeArea) {
+                newHoverAxis = 'spacing';
+            } else if (Math.abs(y - y2) < hitArea) {
                 newHoverAxis = 'output';
             } else if (numAxes === 3 && Math.abs(y - y3) < hitArea) {
                 newHoverAxis = 'comp';
             } else if (Math.abs(y - y1) < hitArea) {
                 newHoverAxis = 'input';
+            } else if (y > y1 && y < (numAxes === 3 ? y3 : y2)) {
+                newHoverAxis = 'all';
             }
         } else if (Math.abs(y - y1) < hitRadius) {
             const pxF = logicXToPx(State.inputs.f, State.view.scaleInput);
@@ -521,8 +529,10 @@ function handlePointerMove(e) {
         // Update cursor
         if (State.hoverState.target) {
             canvas.style.cursor = 'grab';
+        } else if (State.hoverState.axisTarget === 'spacing') {
+            canvas.style.cursor = 'ns-resize';
         } else if (State.hoverState.axisTarget) {
-            canvas.style.cursor = 'col-resize';
+            canvas.style.cursor = 'ew-resize';
         } else {
             canvas.style.cursor = 'default';
         }
@@ -530,11 +540,11 @@ function handlePointerMove(e) {
     }
 
     // if dragging
-    canvas.style.cursor = State.dragState.target ? 'grabbing' : (State.dragState.isShift ? 'col-resize' : 'grabbing');
+    canvas.style.cursor = State.dragState.target ? 'grabbing' : (State.dragState.axisTarget === 'spacing' ? 'ns-resize' : (State.dragState.isShift ? 'ew-resize' : 'grabbing'));
 
     if (State.dragState.target) {
         // Move input dot
-        const scale = State.options.syncResize ? State.view.scaleInput : State.view.scaleInput;
+        const scale = State.view.scaleInput;
         const newLogicX = pxToLogicX(x, scale);
         
         State.inputs[State.dragState.target] = newLogicX;
@@ -560,18 +570,25 @@ function handlePointerMove(e) {
         State.view.offsetX = State.dragState.startOffset + (x - State.dragState.startX);
     } else if (State.dragState.isShift) {
         // Zoom/Resize
-        const dx = x - State.dragState.startX;
-        let newScale = State.dragState.startScale + dx * 0.5;
-        if (newScale < 5) newScale = 5;
-        if (newScale > 500) newScale = 500;
-        
-        if (State.options.syncResize) {
-            State.view.scaleInput = newScale;
-            State.view.scaleF = newScale;
-            State.view.scaleG = newScale;
-            State.view.scaleH = newScale;
+        if (State.dragState.axisTarget === 'spacing') {
+            const dy = y - State.dragState.startY;
+            let newDist = State.dragState.startSpacing + dy;
+            if (newDist < 20) newDist = 20;
+            if (newDist > 1000) newDist = 1000;
+            State.options.axisDistance = newDist;
         } else {
-            if (State.dragState.axisTarget === 'output') {
+            const dx = x - State.dragState.startX;
+            // Exponential zoom for smooth, virtually infinite zooming
+            let newScale = State.dragState.startScale * Math.exp(dx * 0.005);
+            if (newScale < 0.0001) newScale = 0.0001;
+            if (newScale > 1000000) newScale = 1000000;
+            
+            if (State.dragState.axisTarget === 'all') {
+                State.view.scaleInput = newScale;
+                State.view.scaleF = newScale;
+                State.view.scaleG = newScale;
+                State.view.scaleH = newScale;
+            } else if (State.dragState.axisTarget === 'output') {
                 State.view.scaleF = newScale;
                 State.view.scaleG = newScale;
             } else if (State.dragState.axisTarget === 'comp') {
@@ -590,23 +607,135 @@ function handlePointerUp() {
     canvas.style.cursor = 'default';
 }
 
-// Basic Touch Handlers (Mapping to pointer logic)
+// Basic Touch Handlers (Mapping to pointer logic and multi-touch)
 function handleTouchDown(e) {
     if (e.touches.length === 1) {
         e.clientX = e.touches[0].clientX;
         e.clientY = e.touches[0].clientY;
         e.button = 0;
+        e.shiftKey = false;
         handlePointerDown(e);
+    } else if (e.touches.length === 2) {
+        e.preventDefault();
+        const rect = canvas.getBoundingClientRect();
+        const t1 = e.touches[0];
+        const t2 = e.touches[1];
+        
+        const x1 = t1.clientX - rect.left;
+        const y1 = t1.clientY - rect.top;
+        const x2 = t2.clientX - rect.left;
+        const y2 = t2.clientY - rect.top;
+        
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const initialDist = Math.hypot(dx, dy);
+        
+        const centerY = (y1 + y2) / 2;
+        
+        State.pinchState.active = true;
+        State.pinchState.initialDist = initialDist;
+        
+        if (Math.abs(dy) > Math.abs(dx) * 1.5) {
+            // Vertical pinch (spacing)
+            State.pinchState.isVertical = true;
+            State.pinchState.axisTarget = 'spacing';
+            State.pinchState.initialSpacing = State.options.axisDistance;
+        } else {
+            // Horizontal pinch (scaling)
+            State.pinchState.isVertical = false;
+            
+            const canvasCenterY = canvas.clientHeight / 2;
+            const numAxes = (State.functions.h.enabled && (State.functions.f.enabled || State.functions.g.enabled)) ? 3 : 2;
+            const d = State.options.axisDistance;
+            let axisY1, axisY2, axisY3;
+            if (numAxes === 2) {
+                axisY1 = canvasCenterY - d/2;
+                axisY2 = canvasCenterY + d/2;
+            } else {
+                axisY1 = canvasCenterY - d;
+                axisY2 = canvasCenterY;
+                axisY3 = canvasCenterY + d;
+            }
+            
+            const hitArea = 60; // larger hit area for fingers
+            if (Math.abs(centerY - axisY2) < hitArea) {
+                State.pinchState.axisTarget = 'output';
+                State.pinchState.initialScale = State.view.scaleF;
+            } else if (numAxes === 3 && Math.abs(centerY - axisY3) < hitArea) {
+                State.pinchState.axisTarget = 'comp';
+                State.pinchState.initialScale = State.view.scaleH;
+            } else if (Math.abs(centerY - axisY1) < hitArea) {
+                State.pinchState.axisTarget = 'input';
+                State.pinchState.initialScale = State.view.scaleInput;
+            } else {
+                State.pinchState.axisTarget = 'all';
+                State.pinchState.initialScale = State.view.scaleInput;
+            }
+            
+            State.dragState.active = true;
+            State.dragState.axisTarget = State.pinchState.axisTarget;
+        }
     }
 }
+
 function handleTouchMove(e) {
-    if (e.touches.length === 1) {
+    if (e.touches.length === 1 && !State.pinchState.active) {
         e.clientX = e.touches[0].clientX;
         e.clientY = e.touches[0].clientY;
+        e.shiftKey = false;
         handlePointerMove(e);
+    } else if (e.touches.length === 2 && State.pinchState.active) {
+        e.preventDefault();
+        
+        const rect = canvas.getBoundingClientRect();
+        const t1 = e.touches[0];
+        const t2 = e.touches[1];
+        
+        const x1 = t1.clientX - rect.left;
+        const y1 = t1.clientY - rect.top;
+        const x2 = t2.clientX - rect.left;
+        const y2 = t2.clientY - rect.top;
+        
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const currentDist = Math.hypot(dx, dy);
+        
+        const ratio = currentDist / State.pinchState.initialDist;
+        
+        if (State.pinchState.isVertical) {
+            let newDist = State.pinchState.initialSpacing * ratio;
+            if (newDist < 20) newDist = 20;
+            if (newDist > 1000) newDist = 1000;
+            State.options.axisDistance = newDist;
+        } else {
+            let newScale = State.pinchState.initialScale * ratio;
+            if (newScale < 0.0001) newScale = 0.0001;
+            if (newScale > 1000000) newScale = 1000000;
+            
+            if (State.pinchState.axisTarget === 'all') {
+                State.view.scaleInput = newScale;
+                State.view.scaleF = newScale;
+                State.view.scaleG = newScale;
+                State.view.scaleH = newScale;
+            } else if (State.pinchState.axisTarget === 'output') {
+                State.view.scaleF = newScale;
+                State.view.scaleG = newScale;
+            } else if (State.pinchState.axisTarget === 'comp') {
+                State.view.scaleH = newScale;
+            } else {
+                State.view.scaleInput = newScale;
+            }
+        }
     }
 }
-function handleTouchUp(e) { handlePointerUp(); }
+
+function handleTouchUp(e) {
+    handlePointerUp();
+    if (e.touches.length < 2) {
+        State.pinchState.active = false;
+        State.pinchState.axisTarget = null;
+    }
+}
 
 function handleWheel(e) {
     e.preventDefault();
@@ -639,18 +768,18 @@ function render() {
     const isAxisActive = (name) => {
         const h = State.dragState.active ? State.dragState.axisTarget : State.hoverState.axisTarget;
         if (!h || h === 'pan') return false;
-        if (State.options.syncResize) return true;
+        if (h === 'all') return true;
         return h === name;
     };
     
     // Draw Axes
     if (numAxes === 2) {
         drawAxis(y1, "IN", State.view.scaleInput, isAxisActive('input'));
-        drawAxis(y2, "OUT", State.options.syncResize ? State.view.scaleInput : State.view.scaleF, isAxisActive('output'));
+        drawAxis(y2, "OUT", State.view.scaleF, isAxisActive('output'));
     } else {
         drawAxis(y1, "IN 1", State.view.scaleInput, isAxisActive('input'));
-        drawAxis(y2, "OUT 1 / IN 2", State.options.syncResize ? State.view.scaleInput : State.view.scaleF, isAxisActive('output'));
-        drawAxis(y3, "OUT 2", State.options.syncResize ? State.view.scaleInput : State.view.scaleH, isAxisActive('comp'));
+        drawAxis(y2, "OUT 1 / IN 2", State.view.scaleF, isAxisActive('output'));
+        drawAxis(y3, "OUT 2", State.view.scaleH, isAxisActive('comp'));
     }
     
     let lastCompY = null;
@@ -678,17 +807,19 @@ function render() {
         if (!State.functions[key].enabled) return;
         
         const scaleIn = State.view.scaleInput;
-        const scaleOut = State.options.syncResize ? State.view.scaleInput : State.view[key === 'f' ? 'scaleF' : 'scaleG'];
+        const scaleOut = State.view[key === 'f' ? 'scaleF' : 'scaleG'];
+        const scaleH = State.view.scaleH;
         const color = State.functions[key].color;
+        const compColor = shadeColor(color, -40); // Shaded color for h
         
         // Sampling
         if (State.options.sampling) {
-            drawSamples(key, inputX, y1, y2, scaleIn, scaleOut, color);
+            drawSamples(key, inputX, y1, y2, y3, scaleIn, scaleOut, scaleH, color, compColor);
         }
         
         // Traces
         if (State.options.trace) {
-            drawTraces(State.traces[key], y1, y2, scaleIn, scaleOut, color);
+            drawTraces(State.traces[key], y1, y2, y3, scaleIn, scaleOut, scaleH, color, compColor, key);
         }
         
         // Main Arrow
@@ -714,15 +845,12 @@ function render() {
             if (inHEl) {
                 inHEl.innerText = formatVal(outX);
                 inHEl.style.display = 'block';
+                inHEl.style.color = compColor;
             }
             if (outHEl) {
                 outHEl.innerText = formatVal(outH);
                 outHEl.style.display = 'block';
-            }
-            
-            let compColor = State.functions.h.color;
-            if (key === 'g') {
-                compColor = shadeColor(compColor, -40); // darker for g
+                outHEl.style.color = compColor;
             }
             
             const nameH = State.functions.h.name;
@@ -759,7 +887,7 @@ function drawAxis(y, label, scale, isHovered = false) {
     ctx.beginPath();
     ctx.moveTo(0, y);
     ctx.lineTo(w, y);
-    ctx.strokeStyle = isHovered ? '#1484e6' : '#cfcfcf';
+    ctx.strokeStyle = isHovered ? '#777777' : '#cfcfcf';
     ctx.lineWidth = isHovered ? 4 : 2;
     ctx.stroke();
     
@@ -767,10 +895,20 @@ function drawAxis(y, label, scale, isHovered = false) {
     const startX = pxToLogicX(0, scale);
     const endX = pxToLogicX(w, scale);
     
-    // Simple tick spacing
-    let step = 1;
-    if (scale < 20) step = 5;
-    if (scale < 5) step = 10;
+    // Dynamic tick spacing for infinite zoom
+    const targetTickCount = w / 80; // roughly one tick every 80 pixels
+    const logicWidth = endX - startX;
+    const rawStep = logicWidth / targetTickCount;
+    const magnitude = Math.pow(10, Math.floor(Math.log10(rawStep || 1)));
+    const normalized = rawStep / magnitude;
+    let step;
+    if (normalized < 1.5) step = 1 * magnitude;
+    else if (normalized < 3.5) step = 2 * magnitude;
+    else if (normalized < 7.5) step = 5 * magnitude;
+    else step = 10 * magnitude;
+    
+    // Safety check to prevent infinite loops
+    if (step <= 0 || !isFinite(step)) step = 1;
     
     const startTick = Math.floor(startX / step) * step;
     
@@ -779,15 +917,24 @@ function drawAxis(y, label, scale, isHovered = false) {
     ctx.font = '10px "Space Mono"';
     ctx.fillStyle = '#888';
     
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#cfcfcf';
+    
     for (let x = startTick; x <= endX; x += step) {
         const px = logicXToPx(x, scale);
         ctx.beginPath();
         ctx.moveTo(px, y - 5);
         ctx.lineTo(px, y + 5);
         ctx.stroke();
-        if (x !== 0 || true) {
-            ctx.fillText(x.toString(), px, y + 8);
+        
+        // Format tick labels
+        let labelStr;
+        if (step >= 1) labelStr = Math.round(x).toString();
+        else {
+            const dec = Math.max(0, -Math.floor(Math.log10(step)));
+            labelStr = x.toFixed(dec);
         }
+        ctx.fillText(labelStr, px, y + 8);
     }
     
     // Label
@@ -799,23 +946,10 @@ function drawAxis(y, label, scale, isHovered = false) {
 function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, color, isMain, isComp = false, labelTop = null, labelBottom = null, isIntermediate = false, labelColor = null, labelOffset = 15, isHovered = false) {
     const pxIn = logicXToPx(logicIn, scaleIn);
     
-    // Draw Input point
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(pxIn, y1, isMain ? (isHovered ? 10 : 6) : 3, 0, Math.PI * 2);
-    ctx.fill();
+    const isOut = isNaN(logicOut);
+    const radius = isMain ? (isHovered ? 10 : 6) : 3;
     
-    if (isMain) {
-        ctx.fillStyle = labelColor || color;
-        ctx.font = '12px "Space Mono"';
-        ctx.textAlign = 'center';
-        if (labelTop) {
-            ctx.textBaseline = 'bottom';
-            ctx.fillText(labelTop, pxIn, y1 - 10);
-        }
-    }
-    
-    if (isNaN(logicOut)) {
+    if (isOut) {
         // Out of domain - draw cross at input
         ctx.strokeStyle = color;
         ctx.lineWidth = 2;
@@ -829,6 +963,62 @@ function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, color, 
     
     const pxOut = logicXToPx(logicOut, scaleOut);
     
+    // Draw Arrow/Line BEFORE output point so points can cover the line if needed
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = isMain ? 2 : 1;
+    ctx.globalAlpha = isMain ? 1.0 : 0.4;
+    if(isComp) {
+        ctx.setLineDash([5, 5]);
+    }
+    
+    if (isMain) {
+        // Connect from center to center
+        ctx.beginPath();
+        ctx.moveTo(pxIn, y1);
+        ctx.lineTo(pxOut, y2);
+        ctx.stroke();
+        
+        // Draw arrow head at the border of the output circle
+        const angle = Math.atan2(y2 - y1, pxOut - pxIn);
+        const outRadius = isMain ? 6 : 3;
+        const tipX = pxOut - outRadius * Math.cos(angle);
+        const tipY = y2 - outRadius * Math.sin(angle);
+        
+        const headlen = 10;
+        ctx.beginPath();
+        ctx.moveTo(tipX, tipY);
+        ctx.lineTo(tipX - headlen * Math.cos(angle - Math.PI / 6), tipY - headlen * Math.sin(angle - Math.PI / 6));
+        ctx.lineTo(tipX - headlen * Math.cos(angle + Math.PI / 6), tipY - headlen * Math.sin(angle + Math.PI / 6));
+        ctx.lineTo(tipX, tipY);
+        ctx.fill();
+    } else {
+        // For sampling/tracing, just a simple line
+        ctx.beginPath();
+        ctx.moveTo(pxIn, y1);
+        ctx.lineTo(pxOut, y2);
+        ctx.stroke();
+    }
+    
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1.0;
+    
+    // Draw Input point
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(pxIn, y1, radius, 0, Math.PI * 2);
+    ctx.fill();
+    
+    if (isMain) {
+        ctx.fillStyle = labelColor || color;
+        ctx.font = '12px "Space Mono"';
+        ctx.textAlign = 'center';
+        if (labelTop) {
+            ctx.textBaseline = 'bottom';
+            ctx.fillText(labelTop, pxIn, y1 - 10);
+        }
+    }
+
     // Output point
     if (isIntermediate) {
         ctx.strokeStyle = color;
@@ -850,59 +1040,54 @@ function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, color, 
         ctx.textBaseline = 'top';
         ctx.fillText(labelBottom, pxOut, y2 + labelOffset);
     }
-    
-    // Arrow
-    ctx.strokeStyle = color;
-    ctx.lineWidth = isMain ? 2 : 1;
-    ctx.globalAlpha = isMain ? 1.0 : 0.4;
-    if(isComp) {
-        ctx.setLineDash([5, 5]); // dashed for composition if we want, or solid
-    }
-    
-    drawArrow(pxIn, y1 + (isMain ? 6 : 3), pxOut, y2 - (isMain ? 6 : 3));
-    
-    ctx.setLineDash([]);
-    ctx.globalAlpha = 1.0;
 }
 
-function drawArrow(x1, y1, x2, y2) {
-    const headlen = 10;
-    const angle = Math.atan2(y2 - y1, x2 - x1);
-    
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
-    ctx.stroke();
-    
-    // Arrow head
-    ctx.beginPath();
-    ctx.moveTo(x2, y2);
-    ctx.lineTo(x2 - headlen * Math.cos(angle - Math.PI / 6), y2 - headlen * Math.sin(angle - Math.PI / 6));
-    ctx.lineTo(x2 - headlen * Math.cos(angle + Math.PI / 6), y2 - headlen * Math.sin(angle + Math.PI / 6));
-    ctx.lineTo(x2, y2);
-    ctx.fill();
-}
+// Removed drawArrow since logic is inline
 
-function drawSamples(key, currentX, y1, y2, scaleIn, scaleOut, color) {
+function drawSamples(key, currentX, y1, y2, y3, scaleIn, scaleOut, scaleH, color, compColor) {
     const w = canvas.clientWidth;
     const logicLeft = pxToLogicX(0, scaleIn);
     const logicRight = pxToLogicX(w, scaleIn);
     
     const density = State.options.samplingDensity;
-    // ensure at least 1 step
     const step = Math.max((logicRight - logicLeft) / density, 0.001);
+    const isCompEnabled = State.functions.h.enabled;
+    const conn = State.options.compConnection;
     
     for (let x = logicLeft; x <= logicRight; x += step) {
-        if (Math.abs(x - currentX) < 0.001) continue; // skip exact center
+        if (Math.abs(x - currentX) < 0.001) continue;
         const y = evalFunc(key, x);
         drawDynagraphPair(x, y, y1, y2, scaleIn, scaleOut, color, false);
+        
+        if (isCompEnabled) {
+            const outH = evalFunc('h', y);
+            if (conn === '2_to_3' || conn === 'both') {
+                drawDynagraphPair(y, outH, y2, y3, scaleOut, scaleH, compColor, false);
+            }
+            if (conn === '1_to_3' || conn === 'both') {
+                drawDynagraphPair(x, outH, y1, y3, scaleIn, scaleH, color, false);
+            }
+        }
     }
 }
 
-function drawTraces(traceArray, y1, y2, scaleIn, scaleOut, color) {
+function drawTraces(traceArray, y1, y2, y3, scaleIn, scaleOut, scaleH, color, compColor, key) {
     if(!traceArray) return;
+    const isCompEnabled = State.functions.h.enabled;
+    const conn = State.options.compConnection;
+    
     traceArray.forEach(pt => {
         drawDynagraphPair(pt.in, pt.out, y1, y2, scaleIn, scaleOut, color, false);
+        
+        if (isCompEnabled) {
+            const outH = evalFunc('h', pt.out);
+            if (conn === '2_to_3' || conn === 'both') {
+                drawDynagraphPair(pt.out, outH, y2, y3, scaleOut, scaleH, compColor, false);
+            }
+            if (conn === '1_to_3' || conn === 'both') {
+                drawDynagraphPair(pt.in, outH, y1, y3, scaleIn, scaleH, color, false);
+            }
+        }
     });
 }
 
