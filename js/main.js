@@ -2,9 +2,9 @@
 
 const State = {
     functions: {
-        f: { enabled: true, expr: 'x + 1', color: '#1484e6', compiled: null, name: 'f' },
-        g: { enabled: false, expr: 'x^2 / 2', color: '#e64a19', compiled: null, name: 'g' },
-        h: { enabled: false, expr: 'sin(x)', color: '#4caf50', compiled: null, name: 'h' } // composition
+        f: { enabled: true, expr: 'x + 1', color: '#1484e6', compiled: null, name: 'f', trace: false, sampling: false },
+        g: { enabled: true, expr: 'x^2 / 2', color: '#e64a19', compiled: null, name: 'g', trace: false, sampling: false },
+        h: { enabled: false, expr: 'sin(x)', color: '#80e535', compiled: null, name: 'h' } // composition
     },
     // Harmonious predefined palette
     palette: [
@@ -19,8 +19,8 @@ const State = {
     options: {
         sampling: false,
         samplingDensity: 10,
-        trace: false,
-        axisDistance: 150,
+        dist12: 150,
+        dist23: 150,
         compConnection: '2_to_3' // '2_to_3', '1_to_3', 'both'
     },
     view: {
@@ -45,8 +45,11 @@ const State = {
         isShift: false
     },
     hoverState: {
+        x: 0,
+        y: 0,
         target: null,
-        axisTarget: null
+        axisTarget: null,
+        spacingTarget: null
     },
     pinchState: {
         active: false,
@@ -54,6 +57,7 @@ const State = {
         initialScale: 0,
         initialSpacing: 0,
         axisTarget: null,
+        spacingTarget: null,
         isVertical: false
     }
 };
@@ -95,8 +99,8 @@ function saveState() {
     const s = { 
         options: State.options, view: State.view, inputs: State.inputs, linkInputs: State.linkInputs,
         functions: {
-            f: { enabled: State.functions.f.enabled, expr: State.functions.f.expr, color: State.functions.f.color, name: State.functions.f.name },
-            g: { enabled: State.functions.g.enabled, expr: State.functions.g.expr, color: State.functions.g.color, name: State.functions.g.name },
+            f: { enabled: State.functions.f.enabled, expr: State.functions.f.expr, color: State.functions.f.color, name: State.functions.f.name, trace: State.functions.f.trace, sampling: State.functions.f.sampling },
+            g: { enabled: State.functions.g.enabled, expr: State.functions.g.expr, color: State.functions.g.color, name: State.functions.g.name, trace: State.functions.g.trace, sampling: State.functions.g.sampling },
             h: { enabled: State.functions.h.enabled, expr: State.functions.h.expr, color: State.functions.h.color, name: State.functions.h.name }
         }
     };
@@ -128,6 +132,8 @@ function updateUIFromState() {
         const box = document.getElementById(`box-${k}`);
         const visIcon = document.getElementById(`vis-icon-${k}`);
         if (box && visIcon) {
+            if (k !== 'h') visIcon.style.color = State.functions[k].color;
+            else visIcon.style.color = '';
             if (State.functions[k].enabled) {
                 box.classList.remove('hidden');
                 visIcon.textContent = 'visibility';
@@ -137,20 +143,13 @@ function updateUIFromState() {
             }
         }
         
-        document.getElementById(`indicator-${k}`).style.backgroundColor = State.functions[k].color;
+        if (k !== 'h') {
+            const traceBtn = document.getElementById(`trace-${k}`);
+            if(traceBtn) traceBtn.classList.toggle('active', State.functions[k].trace);
+            const sampBtn = document.getElementById(`samp-${k}`);
+            if(sampBtn) sampBtn.classList.toggle('active', State.functions[k].sampling);
+        }
     });
-    
-    const traceBtn = document.getElementById('btn-trace');
-    if(traceBtn) {
-        if(State.options.trace) traceBtn.classList.add('active');
-        else traceBtn.classList.remove('active');
-    }
-    
-    const sampBtn = document.getElementById('btn-sampling');
-    if(sampBtn) {
-        if(State.options.sampling) sampBtn.classList.add('active');
-        else sampBtn.classList.remove('active');
-    }
     
     const syncBtn = document.getElementById('btn-sync');
     if(syncBtn) {
@@ -224,36 +223,82 @@ function initUI() {
         }
 
         const visBtn = document.getElementById(`vis-${key}`);
+        const palettePopup = document.getElementById(`palette-${key}`);
+        
         if (visBtn) {
-            visBtn.addEventListener('click', () => {
+            if (palettePopup) {
+                State.palette.forEach(c => {
+                    const dot = document.createElement('div');
+                    dot.className = 'palette-color';
+                    dot.style.backgroundColor = c;
+                    dot.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        State.functions[key].color = c;
+                        updateUIFromState();
+                        palettePopup.classList.add('hidden');
+                    });
+                    palettePopup.appendChild(dot);
+                });
+                
+                document.addEventListener('click', (e) => {
+                    if (!palettePopup.contains(e.target) && !visBtn.contains(e.target)) {
+                        palettePopup.classList.add('hidden');
+                    }
+                });
+            }
+            
+            let pressTimer;
+            let isLongPress = false;
+            
+            const startPress = (e) => {
+                if(e.button !== undefined && e.button !== 0) return;
+                isLongPress = false;
+                if (palettePopup) {
+                    pressTimer = setTimeout(() => {
+                        isLongPress = true;
+                        palettePopup.classList.remove('hidden');
+                    }, 400);
+                }
+            };
+            const cancelPress = () => { clearTimeout(pressTimer); };
+            
+            visBtn.addEventListener('mousedown', startPress);
+            visBtn.addEventListener('touchstart', startPress, {passive: true});
+            visBtn.addEventListener('mouseup', cancelPress);
+            visBtn.addEventListener('mouseleave', cancelPress);
+            visBtn.addEventListener('touchend', cancelPress);
+            visBtn.addEventListener('touchcancel', cancelPress);
+            
+            visBtn.addEventListener('click', (e) => {
+                if (isLongPress) {
+                    e.preventDefault();
+                    return;
+                }
                 State.functions[key].enabled = !State.functions[key].enabled;
                 updateUIFromState();
                 clearTraces();
             });
         }
-
-        const indEl = document.getElementById(`indicator-${key}`);
-        indEl.style.backgroundColor = State.functions[key].color;
-        indEl.addEventListener('click', () => openColorPicker(key));
+        
+        if (key !== 'h') {
+            const traceBtn = document.getElementById(`trace-${key}`);
+            if (traceBtn) {
+                traceBtn.addEventListener('click', () => {
+                    State.functions[key].trace = !State.functions[key].trace;
+                    updateUIFromState();
+                });
+            }
+            const sampBtn = document.getElementById(`samp-${key}`);
+            if (sampBtn) {
+                sampBtn.addEventListener('click', () => {
+                    State.functions[key].sampling = !State.functions[key].sampling;
+                    updateUIFromState();
+                });
+            }
+        }
     });
 
-    // Options Buttons
-    const btnTrace = document.getElementById('btn-trace');
-    if(btnTrace) {
-        btnTrace.addEventListener('click', () => {
-            State.options.trace = !State.options.trace;
-            if (!State.options.trace) clearTraces();
-            updateUIFromState();
-        });
-    }
-    
-    const btnSamp = document.getElementById('btn-sampling');
-    if(btnSamp) {
-        btnSamp.addEventListener('click', () => {
-            State.options.sampling = !State.options.sampling;
-            updateUIFromState();
-        });
-    }
+    // Options
 
     const btnSync = document.getElementById('btn-sync');
     if(btnSync) {
@@ -368,8 +413,8 @@ function setupCanvasInteractions() {
     
     // Touch Events
     canvas.addEventListener('touchstart', handleTouchDown, {passive: false});
-    window.addEventListener('touchmove', handleTouchMove, {passive: false});
-    window.addEventListener('touchend', handleTouchUp);
+    canvas.addEventListener('touchmove', handleTouchMove, {passive: false});
+    canvas.addEventListener('touchend', handleTouchUp);
 
     // Zoom
     canvas.addEventListener('wheel', handleWheel, {passive: false});
@@ -399,14 +444,13 @@ function handlePointerDown(e) {
     const numAxes = (State.functions.h.enabled && (State.functions.f.enabled || State.functions.g.enabled)) ? 3 : 2;
     
     let y1, y2, y3;
-    const d = State.options.axisDistance;
     if (numAxes === 2) {
-        y1 = centerY - d/2;
-        y2 = centerY + d/2;
+        y1 = centerY - State.options.dist12 / 2;
+        y2 = centerY + State.options.dist12 / 2;
     } else {
-        y1 = centerY - d;
         y2 = centerY;
-        y3 = centerY + d;
+        y1 = y2 - State.options.dist12;
+        y3 = y2 + State.options.dist23;
     }
 
     const hitRadius = 20;
@@ -421,7 +465,19 @@ function handlePointerDown(e) {
         const edgeArea = 50;
         if (x < edgeArea || x > rect.width - edgeArea) {
             State.dragState.axisTarget = 'spacing';
-            State.dragState.startSpacing = State.options.axisDistance;
+            if (numAxes === 3) {
+                if (Math.abs(y - y2) < 40 || y < y1 - 20 || y > y3 + 20) {
+                    State.dragState.spacingTarget = 'all';
+                } else if (y < y2) {
+                    State.dragState.spacingTarget = 'top';
+                } else {
+                    State.dragState.spacingTarget = 'bottom';
+                }
+            } else {
+                State.dragState.spacingTarget = 'all';
+            }
+            State.dragState.startSpacing12 = State.options.dist12;
+            State.dragState.startSpacing23 = State.options.dist23;
             return;
         }
         
@@ -479,19 +535,20 @@ function handlePointerMove(e) {
     const y = e.clientY - rect.top;
 
     if (!State.dragState.active) {
+        State.hoverState.x = x;
+        State.hoverState.y = y;
         // Handle hovering logic
         const centerY = canvas.clientHeight / 2;
         const numAxes = (State.functions.h.enabled && (State.functions.f.enabled || State.functions.g.enabled)) ? 3 : 2;
         
         let y1, y2, y3;
-        const d = State.options.axisDistance;
         if (numAxes === 2) {
-            y1 = centerY - d/2;
-            y2 = centerY + d/2;
+            y1 = centerY - State.options.dist12 / 2;
+            y2 = centerY + State.options.dist12 / 2;
         } else {
-            y1 = centerY - d;
             y2 = centerY;
-            y3 = centerY + d;
+            y1 = y2 - State.options.dist12;
+            y3 = y2 + State.options.dist23;
         }
 
         const hitRadius = 20;
@@ -504,6 +561,17 @@ function handlePointerMove(e) {
             const edgeArea = 50;
             if (x < edgeArea || x > rect.width - edgeArea) {
                 newHoverAxis = 'spacing';
+                if (numAxes === 3) {
+                    if (Math.abs(y - y2) < 40 || y < y1 - 20 || y > y3 + 20) {
+                        State.hoverState.spacingTarget = 'all';
+                    } else if (y < y2) {
+                        State.hoverState.spacingTarget = 'top';
+                    } else {
+                        State.hoverState.spacingTarget = 'bottom';
+                    }
+                } else {
+                    State.hoverState.spacingTarget = 'all';
+                }
             } else if (Math.abs(y - y2) < hitArea) {
                 newHoverAxis = 'output';
             } else if (numAxes === 3 && Math.abs(y - y3) < hitArea) {
@@ -554,7 +622,7 @@ function handlePointerMove(e) {
         }
         
         // Add trace point
-        if (State.options.trace) {
+        if (State.functions[State.dragState.target].trace) {
             const k = State.dragState.target;
             const res = evalFunc(k, newLogicX);
             State.traces[k].push({in: newLogicX, out: res});
@@ -572,10 +640,26 @@ function handlePointerMove(e) {
         // Zoom/Resize
         if (State.dragState.axisTarget === 'spacing') {
             const dy = y - State.dragState.startY;
-            let newDist = State.dragState.startSpacing + dy;
-            if (newDist < 20) newDist = 20;
-            if (newDist > 1000) newDist = 1000;
-            State.options.axisDistance = newDist;
+            let target = State.dragState.spacingTarget;
+            let delta = 0;
+            const centerY = canvas.clientHeight / 2;
+            
+            if (target === 'all') {
+                delta = Math.abs(y - centerY) - Math.abs(State.dragState.startY - centerY);
+            } else if (target === 'top') {
+                delta = -dy; // dragging UP increases distance
+            } else if (target === 'bottom') {
+                delta = dy; // dragging DOWN increases distance
+            }
+            
+            if (target === 'all') {
+                State.options.dist12 = Math.max(20, Math.min(1000, State.dragState.startSpacing12 + delta));
+                State.options.dist23 = Math.max(20, Math.min(1000, State.dragState.startSpacing23 + delta));
+            } else if (target === 'top') {
+                State.options.dist12 = Math.max(20, Math.min(1000, State.dragState.startSpacing12 + delta));
+            } else if (target === 'bottom') {
+                State.options.dist23 = Math.max(20, Math.min(1000, State.dragState.startSpacing23 + delta));
+            }
         } else {
             const dx = x - State.dragState.startX;
             // Exponential zoom for smooth, virtually infinite zooming
@@ -639,22 +723,33 @@ function handleTouchDown(e) {
             // Vertical pinch (spacing)
             State.pinchState.isVertical = true;
             State.pinchState.axisTarget = 'spacing';
-            State.pinchState.initialSpacing = State.options.axisDistance;
+            if (numAxes === 3) {
+                if (Math.abs(centerY - canvasCenterY) < 40 || centerY < axisY1 - 20 || centerY > axisY3 + 20) {
+                    State.pinchState.spacingTarget = 'all';
+                } else if (centerY < canvasCenterY) {
+                    State.pinchState.spacingTarget = 'top';
+                } else {
+                    State.pinchState.spacingTarget = 'bottom';
+                }
+            } else {
+                State.pinchState.spacingTarget = 'all';
+            }
+            State.pinchState.initialSpacing12 = State.options.dist12;
+            State.pinchState.initialSpacing23 = State.options.dist23;
         } else {
             // Horizontal pinch (scaling)
             State.pinchState.isVertical = false;
             
             const canvasCenterY = canvas.clientHeight / 2;
             const numAxes = (State.functions.h.enabled && (State.functions.f.enabled || State.functions.g.enabled)) ? 3 : 2;
-            const d = State.options.axisDistance;
             let axisY1, axisY2, axisY3;
             if (numAxes === 2) {
-                axisY1 = canvasCenterY - d/2;
-                axisY2 = canvasCenterY + d/2;
+                axisY1 = canvasCenterY - State.options.dist12 / 2;
+                axisY2 = canvasCenterY + State.options.dist12 / 2;
             } else {
-                axisY1 = canvasCenterY - d;
                 axisY2 = canvasCenterY;
-                axisY3 = canvasCenterY + d;
+                axisY1 = axisY2 - State.options.dist12;
+                axisY3 = axisY2 + State.options.dist23;
             }
             
             const hitArea = 60; // larger hit area for fingers
@@ -703,10 +798,14 @@ function handleTouchMove(e) {
         const ratio = currentDist / State.pinchState.initialDist;
         
         if (State.pinchState.isVertical) {
-            let newDist = State.pinchState.initialSpacing * ratio;
-            if (newDist < 20) newDist = 20;
-            if (newDist > 1000) newDist = 1000;
-            State.options.axisDistance = newDist;
+            if (State.pinchState.spacingTarget === 'all') {
+                State.options.dist12 = Math.max(20, Math.min(1000, State.pinchState.initialSpacing12 * ratio));
+                State.options.dist23 = Math.max(20, Math.min(1000, State.pinchState.initialSpacing23 * ratio));
+            } else if (State.pinchState.spacingTarget === 'top') {
+                State.options.dist12 = Math.max(20, Math.min(1000, State.pinchState.initialSpacing12 * ratio));
+            } else if (State.pinchState.spacingTarget === 'bottom') {
+                State.options.dist23 = Math.max(20, Math.min(1000, State.pinchState.initialSpacing23 * ratio));
+            }
         } else {
             let newScale = State.pinchState.initialScale * ratio;
             if (newScale < 0.0001) newScale = 0.0001;
@@ -753,16 +852,15 @@ function render() {
     // Determine axes positions
     const numAxes = (State.functions.h.enabled && (State.functions.f.enabled || State.functions.g.enabled)) ? 3 : 2;
     const centerY = h / 2;
-    const d = State.options.axisDistance;
     
     let y1, y2, y3;
     if (numAxes === 2) {
-        y1 = centerY - d/2;
-        y2 = centerY + d/2;
+        y1 = centerY - State.options.dist12 / 2;
+        y2 = centerY + State.options.dist12 / 2;
     } else {
-        y1 = centerY - d;
         y2 = centerY;
-        y3 = centerY + d;
+        y1 = y2 - State.options.dist12;
+        y3 = y2 + State.options.dist23;
     }
     
     const isAxisActive = (name) => {
@@ -782,6 +880,53 @@ function render() {
         drawAxis(y3, "OUT 2", State.view.scaleH, isAxisActive('comp'));
     }
     
+    // Draw vertical double-sided arrow for spacing resize highlighting
+    if (State.hoverState.axisTarget === 'spacing' || State.dragState.axisTarget === 'spacing' || State.pinchState.axisTarget === 'spacing') {
+        let isRight = false;
+        if (State.dragState.active) isRight = State.dragState.startX > canvas.clientWidth / 2;
+        else if (State.hoverState.axisTarget === 'spacing') isRight = State.hoverState.x > canvas.clientWidth / 2;
+        
+        const edgeX = isRight ? canvas.clientWidth - 20 : 20;
+        
+        let target = State.hoverState.spacingTarget;
+        if (State.dragState.active) target = State.dragState.spacingTarget;
+        if (State.pinchState.active && State.pinchState.axisTarget === 'spacing') target = State.pinchState.spacingTarget;
+        
+        let topY, botY;
+        if (target === 'all') {
+            topY = y1;
+            botY = (numAxes === 3) ? y3 : y2;
+        } else if (target === 'top') {
+            topY = y1;
+            botY = y2;
+        } else if (target === 'bottom') {
+            topY = y2;
+            botY = y3;
+        } else {
+            topY = y1;
+            botY = y2;
+        }
+        
+        ctx.strokeStyle = '#80e535';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(edgeX, topY);
+        ctx.lineTo(edgeX, botY);
+        ctx.stroke();
+        
+        ctx.beginPath();
+        ctx.moveTo(edgeX - 5, topY + 10);
+        ctx.lineTo(edgeX, topY);
+        ctx.lineTo(edgeX + 5, topY + 10);
+        ctx.stroke();
+        
+        ctx.beginPath();
+        ctx.moveTo(edgeX - 5, botY - 10);
+        ctx.lineTo(edgeX, botY);
+        ctx.lineTo(edgeX + 5, botY - 10);
+        ctx.stroke();
+    }
+    
     let lastCompY = null;
     const formatVal = (v) => isNaN(v) ? "NaN" : v.toFixed(2);
     
@@ -798,27 +943,33 @@ function render() {
         const inputX = State.inputs[key];
         const outX = evalFunc(key, inputX);
         
-        // Update DOM elements for live values
         const inEl = document.getElementById(`in-val-${key}`);
         const outEl = document.getElementById(`out-val-${key}`);
-        if (inEl) inEl.innerText = formatVal(inputX);
-        if (outEl) outEl.innerText = formatVal(outX);
+        const color = State.functions[key].color;
+        
+        if (inEl) {
+            inEl.innerText = formatVal(inputX);
+            inEl.style.color = color;
+        }
+        if (outEl) {
+            outEl.innerText = formatVal(outX);
+            outEl.style.color = color;
+        }
         
         if (!State.functions[key].enabled) return;
         
         const scaleIn = State.view.scaleInput;
         const scaleOut = State.view[key === 'f' ? 'scaleF' : 'scaleG'];
         const scaleH = State.view.scaleH;
-        const color = State.functions[key].color;
-        const compColor = shadeColor(color, -40); // Shaded color for h
+        const compColor = shadeColor(color, 20); // Lighter shaded color for h
         
         // Sampling
-        if (State.options.sampling) {
+        if (State.functions[key].sampling) {
             drawSamples(key, inputX, y1, y2, y3, scaleIn, scaleOut, scaleH, color, compColor);
         }
         
         // Traces
-        if (State.options.trace) {
+        if (State.functions[key].trace) {
             drawTraces(State.traces[key], y1, y2, y3, scaleIn, scaleOut, scaleH, color, compColor, key);
         }
         
@@ -887,8 +1038,8 @@ function drawAxis(y, label, scale, isHovered = false) {
     ctx.beginPath();
     ctx.moveTo(0, y);
     ctx.lineTo(w, y);
-    ctx.strokeStyle = isHovered ? '#777777' : '#cfcfcf';
-    ctx.lineWidth = isHovered ? 4 : 2;
+    ctx.strokeStyle = isHovered ? '#80e535' : '#cfcfcf';
+    ctx.lineWidth = isHovered ? 3 : 2;
     ctx.stroke();
     
     // Ticks
@@ -918,7 +1069,7 @@ function drawAxis(y, label, scale, isHovered = false) {
     ctx.fillStyle = '#888';
     
     ctx.lineWidth = 2;
-    ctx.strokeStyle = '#cfcfcf';
+    ctx.strokeStyle = isHovered ? '#80e535' : '#cfcfcf';
     
     for (let x = startTick; x <= endX; x += step) {
         const px = logicXToPx(x, scale);

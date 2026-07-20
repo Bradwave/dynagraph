@@ -258,6 +258,45 @@ canvas {
     color: var(--color-text-main);
 }
 
+.func-controls {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.visibility-wrapper {
+    position: relative;
+}
+
+.palette-popup {
+    position: absolute;
+    bottom: 110%;
+    left: 50%;
+    transform: translateX(-50%);
+    background: white;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    padding: 6px;
+    display: flex;
+    gap: 6px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+    z-index: 100;
+}
+.palette-popup.hidden {
+    display: none;
+}
+.palette-color {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    cursor: pointer;
+    border: 2px solid transparent;
+    transition: transform 0.1s;
+}
+.palette-color:hover {
+    transform: scale(1.1);
+}
+
 .divider {
     width: 1px;
     height: 24px;

@@ -39,7 +39,6 @@
                         <div class="func-live-val left" id="in-val-f">1.00</div>
                         <span class="material-symbols-outlined func-arrow">arrow_right_alt</span>
                         <div class="func-input-group">
-                            <span class="color-indicator" id="indicator-f"></span>
                             <div class="name-wrapper">
                                 <input type="text" id="name-f" class="name-input minimal" value="f">
                                 <span>(x) =</span>
@@ -48,9 +47,20 @@
                         </div>
                         <span class="material-symbols-outlined func-arrow">arrow_right_alt</span>
                         <div class="func-live-val right" id="out-val-f">2.00</div>
-                        <button class="icon-btn visibility-btn" id="vis-f" title="Toggle f(x)">
-                            <span class="material-symbols-outlined" id="vis-icon-f">visibility</span>
-                        </button>
+                        <div class="func-controls">
+                            <div class="visibility-wrapper">
+                                <button class="icon-btn visibility-btn" id="vis-f" title="Tap: Visibility, Hold: Color">
+                                    <span class="material-symbols-outlined" id="vis-icon-f">visibility</span>
+                                </button>
+                                <div id="palette-f" class="palette-popup hidden"></div>
+                            </div>
+                            <button class="icon-btn" id="trace-f" title="Toggle Trace">
+                                <span class="material-symbols-outlined">animation</span>
+                            </button>
+                            <button class="icon-btn" id="samp-f" title="Toggle Sampling">
+                                <span class="material-symbols-outlined">more_horiz</span>
+                            </button>
+                        </div>
                     </div>
 
                     <!-- Function g(x) -->
@@ -58,7 +68,6 @@
                         <div class="func-live-val left" id="in-val-g">1.00</div>
                         <span class="material-symbols-outlined func-arrow">arrow_right_alt</span>
                         <div class="func-input-group">
-                            <span class="color-indicator" id="indicator-g"></span>
                             <div class="name-wrapper">
                                 <input type="text" id="name-g" class="name-input minimal" value="g">
                                 <span>(x) =</span>
@@ -67,9 +76,20 @@
                         </div>
                         <span class="material-symbols-outlined func-arrow">arrow_right_alt</span>
                         <div class="func-live-val right" id="out-val-g">0.50</div>
-                        <button class="icon-btn visibility-btn" id="vis-g" title="Toggle g(x)">
-                            <span class="material-symbols-outlined" id="vis-icon-g">visibility_off</span>
-                        </button>
+                        <div class="func-controls">
+                            <div class="visibility-wrapper">
+                                <button class="icon-btn visibility-btn" id="vis-g" title="Tap: Visibility, Hold: Color">
+                                    <span class="material-symbols-outlined" id="vis-icon-g">visibility</span>
+                                </button>
+                                <div id="palette-g" class="palette-popup hidden"></div>
+                            </div>
+                            <button class="icon-btn" id="trace-g" title="Toggle Trace">
+                                <span class="material-symbols-outlined">animation</span>
+                            </button>
+                            <button class="icon-btn" id="samp-g" title="Toggle Sampling">
+                                <span class="material-symbols-outlined">more_horiz</span>
+                            </button>
+                        </div>
                     </div>
                 </div>
 
@@ -82,7 +102,6 @@
                         </div>
                         <span class="material-symbols-outlined func-arrow">arrow_right_alt</span>
                         <div class="func-input-group">
-                            <span class="color-indicator" id="indicator-h" style="visibility: hidden;"></span>
                             <div class="name-wrapper">
                                 <input type="text" id="name-h" class="name-input minimal" value="h">
                                 <span>(x) =</span>
@@ -94,21 +113,19 @@
                             <div id="out-val-h-f" style="color: #1484e6">0.91</div>
                             <div id="out-val-h-g" style="color: #e64a19; display: none;">0.48</div>
                         </div>
-                        <button class="icon-btn visibility-btn" id="vis-h" title="Toggle h(x)">
-                            <span class="material-symbols-outlined" id="vis-icon-h">visibility_off</span>
-                        </button>
+                        <div class="func-controls">
+                            <div class="visibility-wrapper">
+                                <button class="icon-btn visibility-btn" id="vis-h" title="Toggle Visibility">
+                                    <span class="material-symbols-outlined" id="vis-icon-h">visibility</span>
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
 
             <div class="options-container">
-                <button id="btn-trace" class="icon-btn toggle-btn" title="Trace input movement">
-                    <span class="material-symbols-outlined">animation</span>
-                </button>
-                <button id="btn-sampling" class="icon-btn toggle-btn" title="Enable sampling">
-                    <span class="material-symbols-outlined">more_horiz</span>
-                </button>
-                <button id="btn-sync" class="icon-btn toggle-btn active" title="Sync axis resizing">
+                <button id="btn-sync" class="icon-btn toggle-btn active" title="Link Inputs">
                     <span class="material-symbols-outlined">link</span>
                 </button>
                 <div class="divider"></div>
