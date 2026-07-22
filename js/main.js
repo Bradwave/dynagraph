@@ -8,7 +8,7 @@ const State = {
     },
     // Harmonious predefined palette
     palette: [
-        '#1484e6', '#e64a19', '#4caf50', '#9c27b0', 
+        '#1484e6', '#e64a19', '#4caf50', '#9c27b0',
         '#ffb300', '#00bcd4', '#e91e63', '#607d8b'
     ],
     inputs: {
@@ -22,7 +22,8 @@ const State = {
         dist12: 150,
         dist23: 150,
         compConnection: '2_to_3', // '2_to_3', '1_to_3', 'both'
-        cartesianMode: false
+        cartesianMode: false,
+        fullLabels: true
     },
     view: {
         scaleInput: 40,
@@ -51,6 +52,7 @@ const State = {
         startInput: 0,
         isShift: false
     },
+    selectedFunction: 'f',
     hoverState: {
         x: 0,
         y: 0,
@@ -73,23 +75,42 @@ let canvas, ctx;
 let activeColorTarget = null;
 
 function shadeColor(color, percent) {
-    let R = parseInt(color.substring(1,3),16);
-    let G = parseInt(color.substring(3,5),16);
-    let B = parseInt(color.substring(5,7),16);
+    let R = parseInt(color.substring(1, 3), 16);
+    let G = parseInt(color.substring(3, 5), 16);
+    let B = parseInt(color.substring(5, 7), 16);
 
     R = parseInt(R * (100 + percent) / 100);
     G = parseInt(G * (100 + percent) / 100);
     B = parseInt(B * (100 + percent) / 100);
 
-    R = (R<255)?R:255;  
-    G = (G<255)?G:255;  
-    B = (B<255)?B:255;  
+    R = (R < 255) ? R : 255;
+    G = (G < 255) ? G : 255;
+    B = (B < 255) ? B : 255;
 
-    let RR = ((R.toString(16).length==1)?"0"+R.toString(16):R.toString(16));
-    let GG = ((G.toString(16).length==1)?"0"+G.toString(16):G.toString(16));
-    let BB = ((B.toString(16).length==1)?"0"+B.toString(16):B.toString(16));
+    let RR = ((R.toString(16).length == 1) ? "0" + R.toString(16) : R.toString(16));
+    let GG = ((G.toString(16).length == 1) ? "0" + G.toString(16) : G.toString(16));
+    let BB = ((B.toString(16).length == 1) ? "0" + B.toString(16) : B.toString(16));
 
-    return "#"+RR+GG+BB;
+    return "#" + RR + GG + BB;
+}
+
+function mixColors(color1, color2, weight = 0.5) {
+    let r1 = parseInt(color1.substring(1, 3), 16);
+    let g1 = parseInt(color1.substring(3, 5), 16);
+    let b1 = parseInt(color1.substring(5, 7), 16);
+
+    let r2 = parseInt(color2.substring(1, 3), 16);
+    let g2 = parseInt(color2.substring(3, 5), 16);
+    let b2 = parseInt(color2.substring(5, 7), 16);
+
+    let R = Math.round(r1 * weight + r2 * (1 - weight));
+    let G = Math.round(g1 * weight + g2 * (1 - weight));
+    let B = Math.round(b1 * weight + b2 * (1 - weight));
+
+    let RR = ((R.toString(16).length == 1) ? "0" + R.toString(16) : R.toString(16));
+    let GG = ((G.toString(16).length == 1) ? "0" + G.toString(16) : G.toString(16));
+    let BB = ((B.toString(16).length == 1) ? "0" + B.toString(16) : B.toString(16));
+    return "#" + RR + GG + BB;
 }
 
 let saveTimeout = null;
@@ -103,7 +124,7 @@ function scheduleSave() {
 }
 
 function saveState() {
-    const s = { 
+    const s = {
         options: State.options, view: State.view, inputs: State.inputs, linkInputs: State.linkInputs,
         functions: {
             f: { enabled: State.functions.f.enabled, expr: State.functions.f.expr, color: State.functions.f.color, name: State.functions.f.name, trace: State.functions.f.trace, sampling: State.functions.f.sampling },
@@ -134,11 +155,12 @@ function updateUIFromState() {
     ['f', 'g', 'h'].forEach(k => {
         document.getElementById(`input-${k}`).value = State.functions[k].expr;
         const nameEl = document.getElementById(`name-${k}`);
-        if(nameEl) nameEl.value = State.functions[k].name;
-        
+        if (nameEl) nameEl.value = State.functions[k].name;
+
         const box = document.getElementById(`box-${k}`);
         const visIcon = document.getElementById(`vis-icon-${k}`);
         if (box && visIcon) {
+            box.style.setProperty('--func-color', State.functions[k].color);
             if (k !== 'h') visIcon.style.color = State.functions[k].color;
             else visIcon.style.color = '';
             if (State.functions[k].enabled) {
@@ -148,16 +170,23 @@ function updateUIFromState() {
                 box.classList.add('hidden');
                 visIcon.textContent = 'visibility_off';
             }
+            if (State.linkInputs && (k === 'f' || k === 'g')) {
+                box.classList.add('selected');
+            } else if (k === State.selectedFunction) {
+                box.classList.add('selected');
+            } else {
+                box.classList.remove('selected');
+            }
         }
-        
+
         if (k !== 'h') {
             const traceBtn = document.getElementById(`trace-${k}`);
-            if(traceBtn) traceBtn.classList.toggle('active', State.functions[k].trace);
+            if (traceBtn) traceBtn.classList.toggle('active', State.functions[k].trace);
             const sampBtn = document.getElementById(`samp-${k}`);
-            if(sampBtn) sampBtn.classList.toggle('active', State.functions[k].sampling);
+            if (sampBtn) sampBtn.classList.toggle('active', State.functions[k].sampling);
         }
     });
-    
+
     const cartBoxH = document.getElementById('cartesian-box-h');
     if (cartBoxH) {
         const wasHidden = cartBoxH.classList.contains('hidden');
@@ -168,10 +197,10 @@ function updateUIFromState() {
             cartBoxH.classList.add('hidden');
         }
     }
-    
+
     const syncBtn = document.getElementById('btn-sync');
-    if(syncBtn) {
-        if(State.linkInputs) syncBtn.classList.add('active');
+    if (syncBtn) {
+        if (State.linkInputs) syncBtn.classList.add('active');
         else syncBtn.classList.remove('active');
     }
 
@@ -179,27 +208,26 @@ function updateUIFromState() {
     if (cartToggle) {
         cartToggle.checked = State.options.cartesianMode;
     }
-    
+
     document.getElementById('composition-options').style.display = State.functions.h.enabled ? 'flex' : 'none';
     document.getElementById('comp-connection-type').value = State.options.compConnection;
     document.getElementById('sampling-density').value = State.options.samplingDensity;
-    document.getElementById('density-display').innerText = State.options.samplingDensity;
 }
 
 // Initialization
 function init() {
     canvas = document.getElementById('dynagraph-canvas');
     ctx = canvas.getContext('2d');
-    
+
     loadState();
-    
+
     resizeCanvas();
     window.addEventListener('resize', resizeCanvas);
-    
+
     initUI();
     updateUIFromState();
     compileMath();
-    
+
     // Start render loop
     requestAnimationFrame(render);
 }
@@ -211,7 +239,7 @@ function resizeCanvas() {
     canvas.style.width = `${parent.clientWidth}px`;
     canvas.style.height = `${parent.clientHeight}px`;
     ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
-    
+
     const fgCanvas = document.getElementById('cartesian-canvas-fg');
     if (fgCanvas && fgCanvas.parentElement) {
         fgCanvas.width = fgCanvas.parentElement.clientWidth * window.devicePixelRatio;
@@ -224,7 +252,6 @@ function resizeCanvas() {
         hCanvas.height = hCanvas.parentElement.clientHeight * window.devicePixelRatio;
         hCanvas.getContext('2d').scale(window.devicePixelRatio, window.devicePixelRatio);
     }
-    render();
 }
 
 // UI Setup
@@ -244,17 +271,50 @@ function initUI() {
         });
     }
 
+    const fullLabelsToggle = document.getElementById('full-labels-toggle');
+    if (fullLabelsToggle) {
+        fullLabelsToggle.checked = State.options.fullLabels;
+        fullLabelsToggle.addEventListener('change', (e) => {
+            State.options.fullLabels = e.target.checked;
+        });
+    }
+
     // Function inputs
     ['f', 'g', 'h'].forEach(key => {
+        const boxEl = document.getElementById(`box-${key}`);
+        if (boxEl && key !== 'h') {
+            const selectFunc = () => {
+                State.selectedFunction = key;
+                document.querySelectorAll('.function-box').forEach(c => c.classList.remove('selected'));
+                if (State.linkInputs && (key === 'f' || key === 'g')) {
+                    const boxF = document.getElementById('box-f');
+                    const boxG = document.getElementById('box-g');
+                    if (boxF) boxF.classList.add('selected');
+                    if (boxG) boxG.classList.add('selected');
+                } else {
+                    boxEl.classList.add('selected');
+                }
+            };
+            boxEl.addEventListener('mousedown', selectFunc);
+            boxEl.addEventListener('touchstart', selectFunc, { passive: true });
+            boxEl.addEventListener('focusin', selectFunc);
+
+            if (State.linkInputs && (key === 'f' || key === 'g')) {
+                boxEl.classList.add('selected');
+            } else if (State.selectedFunction === key) {
+                boxEl.classList.add('selected');
+            }
+        }
+
         const inputEl = document.getElementById(`input-${key}`);
         inputEl.addEventListener('input', (e) => {
             State.functions[key].expr = e.target.value;
             compileMath();
             clearTraces();
         });
-        
+
         const nameEl = document.getElementById(`name-${key}`);
-        if(nameEl) {
+        if (nameEl) {
             nameEl.addEventListener('input', (e) => {
                 State.functions[key].name = e.target.value;
             });
@@ -262,7 +322,7 @@ function initUI() {
 
         const visBtn = document.getElementById(`vis-${key}`);
         const palettePopup = document.getElementById(`palette-${key}`);
-        
+
         if (visBtn) {
             if (palettePopup) {
                 State.palette.forEach(c => {
@@ -277,19 +337,19 @@ function initUI() {
                     });
                     palettePopup.appendChild(dot);
                 });
-                
+
                 document.addEventListener('click', (e) => {
                     if (!palettePopup.contains(e.target) && !visBtn.contains(e.target)) {
                         palettePopup.classList.add('hidden');
                     }
                 });
             }
-            
+
             let pressTimer;
             let isLongPress = false;
-            
+
             const startPress = (e) => {
-                if(e.button !== undefined && e.button !== 0) return;
+                if (e.button !== undefined && e.button !== 0) return;
                 isLongPress = false;
                 if (palettePopup) {
                     pressTimer = setTimeout(() => {
@@ -299,14 +359,14 @@ function initUI() {
                 }
             };
             const cancelPress = () => { clearTimeout(pressTimer); };
-            
+
             visBtn.addEventListener('mousedown', startPress);
-            visBtn.addEventListener('touchstart', startPress, {passive: true});
+            visBtn.addEventListener('touchstart', startPress, { passive: true });
             visBtn.addEventListener('mouseup', cancelPress);
             visBtn.addEventListener('mouseleave', cancelPress);
             visBtn.addEventListener('touchend', cancelPress);
             visBtn.addEventListener('touchcancel', cancelPress);
-            
+
             visBtn.addEventListener('click', (e) => {
                 if (isLongPress) {
                     e.preventDefault();
@@ -317,7 +377,7 @@ function initUI() {
                 clearTraces();
             });
         }
-        
+
         if (key !== 'h') {
             const traceBtn = document.getElementById(`trace-${key}`);
             if (traceBtn) {
@@ -339,7 +399,7 @@ function initUI() {
     // Options
 
     const btnSync = document.getElementById('btn-sync');
-    if(btnSync) {
+    if (btnSync) {
         btnSync.addEventListener('click', () => {
             State.linkInputs = !State.linkInputs;
             if (State.linkInputs) {
@@ -354,11 +414,16 @@ function initUI() {
     document.getElementById('comp-connection-type').addEventListener('change', (e) => {
         State.options.compConnection = e.target.value;
     });
-    
-    document.getElementById('sampling-density').addEventListener('input', (e) => {
-        State.options.samplingDensity = parseInt(e.target.value);
-        document.getElementById('density-display').innerText = e.target.value;
-    });
+
+    const densitySlider = document.getElementById('sampling-density');
+    const densityVal = document.getElementById('density-val');
+    if (densitySlider) {
+        densitySlider.addEventListener('input', (e) => {
+            State.options.samplingDensity = parseFloat(e.target.value);
+            if (densityVal) densityVal.textContent = Math.round(State.options.samplingDensity);
+            scheduleSave();
+        });
+    }
 
     // Cartesian Mode Toggle
     const cartToggle = document.getElementById('cartesian-mode-toggle');
@@ -367,16 +432,16 @@ function initUI() {
         if (State.options.cartesianMode && cartContainer) {
             cartContainer.classList.remove('hidden');
         }
-        
+
         cartToggle.addEventListener('change', (e) => {
             State.options.cartesianMode = e.target.checked;
-            
+
             const sizeGroup = document.getElementById('cartesian-size-group');
             if (sizeGroup) {
                 if (State.options.cartesianMode) sizeGroup.classList.remove('disabled');
                 else sizeGroup.classList.add('disabled');
             }
-            
+
             if (cartContainer) {
                 if (State.options.cartesianMode) {
                     cartContainer.classList.remove('hidden');
@@ -431,7 +496,7 @@ function initUI() {
     modal.querySelector('.close-btn').addEventListener('click', () => {
         modal.classList.add('hidden');
     });
-    
+
     const swatchesContainer = document.getElementById('color-swatches');
     State.palette.forEach(color => {
         const swatch = document.createElement('div');
@@ -471,6 +536,7 @@ function compileMath() {
 function evalFunc(key, x) {
     const compiled = State.functions[key].compiled;
     if (!compiled) return NaN;
+    if (Math.abs(x) < 1e-10) x = 0;
     try {
         const result = compiled.evaluate({ x: x });
         if (typeof result === 'number' && !isNaN(result)) {
@@ -489,18 +555,37 @@ function clearTraces() {
 
 // Canvas Interactivity
 function setupCanvasInteractions() {
+    canvas.addEventListener('dblclick', (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const y = e.clientY - rect.top;
+        const x = e.clientX - rect.left;
+
+        const targetAxes = getPanTarget(y);
+        if (targetAxes.includes('in') && State.selectedFunction && State.selectedFunction !== 'h') {
+            const newLogicX = pxToLogicX(x, State.view.scaleInput, State.view.offsetIn);
+            State.inputs[State.selectedFunction] = newLogicX;
+            if (State.linkInputs && State.selectedFunction === 'f') {
+                State.inputs.g = newLogicX;
+            } else if (State.linkInputs && State.selectedFunction === 'g') {
+                State.inputs.f = newLogicX;
+            }
+            updateUIFromState();
+            clearTraces();
+        }
+    });
+
     // Mouse Events
     canvas.addEventListener('mousedown', handlePointerDown);
     window.addEventListener('mousemove', handlePointerMove);
     window.addEventListener('mouseup', handlePointerUp);
-    
+
     // Touch Events
-    canvas.addEventListener('touchstart', handleTouchDown, {passive: false});
-    canvas.addEventListener('touchmove', handleTouchMove, {passive: false});
+    canvas.addEventListener('touchstart', handleTouchDown, { passive: false });
+    canvas.addEventListener('touchmove', handleTouchMove, { passive: false });
     canvas.addEventListener('touchend', handleTouchUp);
 
     // Zoom
-    canvas.addEventListener('wheel', handleWheel, {passive: false});
+    canvas.addEventListener('wheel', handleWheel, { passive: false });
 }
 
 // Transform utilities
@@ -517,7 +602,7 @@ function getPanTarget(y) {
     const h = rect.height;
     const centerY = h / 2;
     const numAxes = (State.functions.h.enabled && (State.functions.f.enabled || State.functions.g.enabled)) ? 3 : 2;
-    
+
     let y1, y2, y3;
     if (numAxes === 2) {
         y1 = centerY - State.options.dist12 / 2;
@@ -528,19 +613,31 @@ function getPanTarget(y) {
         y3 = y2 + State.options.dist23;
     }
 
-    const hitArea = 40;
-    if (y < y1 - hitArea) return ['in', 'out', 'comp'];
-    if (Math.abs(y - y1) <= hitArea) return ['in'];
-    if (y > y1 + hitArea && y < y2 - hitArea) return ['in', 'out'];
-    if (Math.abs(y - y2) <= hitArea) return ['out'];
-    
-    if (numAxes === 3) {
-        if (y > y2 + hitArea && y < y3 - hitArea) return ['out', 'comp'];
-        if (Math.abs(y - y3) <= hitArea) return ['comp'];
-        if (y > y3 + hitArea) return ['in', 'out', 'comp'];
-    } else {
-        if (y > y2 + hitArea) return ['in', 'out', 'comp'];
+    const maxHit = 40;
+
+    if (y < y1 - maxHit) return ['in', 'out', 'comp'];
+    if (y <= y1) return ['in'];
+
+    if (y > y1 && y < y2) {
+        const margin = Math.min(maxHit, (y2 - y1) * 0.25);
+        if (y > y1 + margin && y < y2 - margin) return ['in', 'out'];
+        return Math.abs(y - y1) < Math.abs(y - y2) ? ['in'] : ['out'];
     }
+
+    if (numAxes === 2) {
+        if (y >= y2 && y < y2 + maxHit) return ['out'];
+        return ['in', 'out', 'comp'];
+    }
+
+    if (y === y2) return ['out'];
+    if (y > y2 && y < y3) {
+        const margin = Math.min(maxHit, (y3 - y2) * 0.25);
+        if (y > y2 + margin && y < y3 - margin) return ['out', 'comp'];
+        return Math.abs(y - y2) < Math.abs(y - y3) ? ['out'] : ['comp'];
+    }
+
+    if (y >= y3 && y < y3 + maxHit) return ['comp'];
+
     return ['in', 'out', 'comp'];
 }
 
@@ -550,10 +647,10 @@ function handlePointerDown(e) {
     const rect = canvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
-    
+
     const centerY = canvas.clientHeight / 2;
     const numAxes = (State.functions.h.enabled && (State.functions.f.enabled || State.functions.g.enabled)) ? 3 : 2;
-    
+
     let y1, y2, y3;
     if (numAxes === 2) {
         y1 = centerY - State.options.dist12 / 2;
@@ -566,18 +663,21 @@ function handlePointerDown(e) {
 
     const hitRadius = 20;
     const hitArea = 40; // larger area for picking an axis to resize
-    
+
     if (e.shiftKey) {
         State.dragState.active = true;
         State.dragState.startX = x;
         State.dragState.startY = y;
         State.dragState.isShift = true;
-        
+        State.dragState.startOffsetIn = State.view.offsetIn;
+        State.dragState.startOffsetOut = State.view.offsetOut;
+        State.dragState.startOffsetComp = State.view.offsetComp;
+
         const edgeArea = 50;
         if (x < edgeArea || x > rect.width - edgeArea) {
             State.dragState.axisTarget = 'spacing';
             if (numAxes === 3) {
-                if (Math.abs(y - y2) < 40 || y < y1 - 20 || y > y3 + 20) {
+                if (Math.abs(y - y2) < 60 || y < y1 - 30 || y > y3 + 30) {
                     State.dragState.spacingTarget = 'all';
                 } else if (y < y2) {
                     State.dragState.spacingTarget = 'top';
@@ -591,17 +691,28 @@ function handlePointerDown(e) {
             State.dragState.startSpacing23 = State.options.dist23;
             return;
         }
-        
-        if (Math.abs(y - y2) < hitArea) {
-            State.dragState.axisTarget = 'output';
-            State.dragState.startScale = State.view.scaleF;
-        } else if (numAxes === 3 && Math.abs(y - y3) < hitArea) {
-            State.dragState.axisTarget = 'comp';
-            State.dragState.startScale = State.view.scaleH;
-        } else if (Math.abs(y - y1) < hitArea) {
-            State.dragState.axisTarget = 'input';
-            State.dragState.startScale = State.view.scaleInput;
-        } else if (y > y1 - hitArea && y < (numAxes === 3 ? y3 + hitArea : y2 + hitArea)) {
+
+        const panTargets = getPanTarget(y);
+        if (panTargets.length === 1) {
+            if (panTargets[0] === 'in') {
+                State.dragState.axisTarget = 'input';
+                State.dragState.startScale = State.view.scaleInput;
+            } else if (panTargets[0] === 'out') {
+                State.dragState.axisTarget = 'output';
+                State.dragState.startScale = State.view.scaleF;
+            } else if (panTargets[0] === 'comp') {
+                State.dragState.axisTarget = 'comp';
+                State.dragState.startScale = State.view.scaleH;
+            }
+        } else if (panTargets.length === 2) {
+            if (panTargets.includes('in') && panTargets.includes('out')) {
+                State.dragState.axisTarget = 'in_out';
+                State.dragState.startScale = State.view.scaleInput;
+            } else if (panTargets.includes('out') && panTargets.includes('comp')) {
+                State.dragState.axisTarget = 'out_comp';
+                State.dragState.startScale = State.view.scaleF;
+            }
+        } else {
             State.dragState.axisTarget = 'all';
             State.dragState.startScale = State.view.scaleInput;
         }
@@ -614,13 +725,13 @@ function handlePointerDown(e) {
         // Check dots
         const pxF = logicXToPx(State.inputs.f, State.view.scaleInput, State.view.offsetIn);
         const pxG = logicXToPx(State.inputs.g, State.view.scaleInput, State.view.offsetIn);
-        
+
         if (State.functions.f.enabled && Math.abs(x - pxF) < hitRadius) {
             hit = 'f';
         } else if (State.functions.g.enabled && Math.abs(x - pxG) < hitRadius && !State.linkInputs) {
             hit = 'g';
         }
-        
+
         if (hit) {
             State.dragState.active = true;
             State.dragState.target = hit;
@@ -657,7 +768,7 @@ function handlePointerMove(e) {
         // Handle hovering logic
         const centerY = canvas.clientHeight / 2;
         const numAxes = (State.functions.h.enabled && (State.functions.f.enabled || State.functions.g.enabled)) ? 3 : 2;
-        
+
         let y1, y2, y3;
         if (numAxes === 2) {
             y1 = centerY - State.options.dist12 / 2;
@@ -670,16 +781,16 @@ function handlePointerMove(e) {
 
         const hitRadius = 20;
         const hitArea = 40;
-        
+
         let newHoverTarget = null;
         let newHoverAxis = null;
-        
+
         if (e.shiftKey) {
             const edgeArea = 50;
             if (x < edgeArea || x > rect.width - edgeArea) {
                 newHoverAxis = 'spacing';
                 if (numAxes === 3) {
-                    if (Math.abs(y - y2) < 40 || y < y1 - 20 || y > y3 + 20) {
+                    if (Math.abs(y - y2) < 60 || y < y1 - 30 || y > y3 + 30) {
                         State.hoverState.spacingTarget = 'all';
                     } else if (y < y2) {
                         State.hoverState.spacingTarget = 'top';
@@ -689,14 +800,18 @@ function handlePointerMove(e) {
                 } else {
                     State.hoverState.spacingTarget = 'all';
                 }
-            } else if (Math.abs(y - y2) < hitArea) {
-                newHoverAxis = 'output';
-            } else if (numAxes === 3 && Math.abs(y - y3) < hitArea) {
-                newHoverAxis = 'comp';
-            } else if (Math.abs(y - y1) < hitArea) {
-                newHoverAxis = 'input';
-            } else if (y > y1 && y < (numAxes === 3 ? y3 : y2)) {
-                newHoverAxis = 'all';
+            } else {
+                const panTargets = getPanTarget(y);
+                if (panTargets.length === 1) {
+                    if (panTargets[0] === 'in') newHoverAxis = 'input';
+                    else if (panTargets[0] === 'out') newHoverAxis = 'output';
+                    else if (panTargets[0] === 'comp') newHoverAxis = 'comp';
+                } else if (panTargets.length === 2) {
+                    if (panTargets.includes('in') && panTargets.includes('out')) newHoverAxis = 'in_out';
+                    else if (panTargets.includes('out') && panTargets.includes('comp')) newHoverAxis = 'out_comp';
+                } else {
+                    newHoverAxis = 'all';
+                }
             }
         } else if (Math.abs(y - y1) < hitRadius) {
             const pxF = logicXToPx(State.inputs.f, State.view.scaleInput, State.view.offsetIn);
@@ -731,24 +846,32 @@ function handlePointerMove(e) {
         // Move input dot
         const scale = State.view.scaleInput;
         const newLogicX = pxToLogicX(x, scale, State.view.offsetIn);
-        
+
         State.inputs[State.dragState.target] = newLogicX;
         if (State.linkInputs) {
             State.inputs.f = newLogicX;
             State.inputs.g = newLogicX;
         }
-        
+
         // Add trace point
         if (State.functions[State.dragState.target].trace) {
             const k = State.dragState.target;
             const res = evalFunc(k, newLogicX);
-            State.traces[k].push({in: newLogicX, out: res});
-            if (State.traces[k].length > 100) State.traces[k].shift();
-            
-            if (State.functions.h.enabled) {
-                const resH = evalFunc('h', res);
-                State.traces[`h_${k}`].push({in: res, out: resH});
-                if (State.traces[`h_${k}`].length > 100) State.traces[`h_${k}`].shift();
+            const traces = State.traces[k];
+            const lastTrace = traces[traces.length - 1];
+
+            const pxIn = logicXToPx(newLogicX, State.view.scaleInput, State.view.offsetIn);
+            const lastPxIn = lastTrace ? logicXToPx(lastTrace.in, State.view.scaleInput, State.view.offsetIn) : -999;
+
+            if (!lastTrace || Math.abs(pxIn - lastPxIn) > 8) {
+                traces.push({ in: newLogicX, out: res });
+                if (traces.length > 200) traces.shift();
+
+                if (State.functions.h.enabled) {
+                    const resH = evalFunc('h', res);
+                    State.traces[`h_${k}`].push({ in: res, out: resH });
+                    if (State.traces[`h_${k}`].length > 200) State.traces[`h_${k}`].shift();
+                }
             }
         }
     } else if (State.dragState.axisTarget === 'pan') {
@@ -763,7 +886,7 @@ function handlePointerMove(e) {
             let target = State.dragState.spacingTarget;
             let delta = 0;
             const centerY = canvas.clientHeight / 2;
-            
+
             if (target === 'all') {
                 delta = Math.abs(y - centerY) - Math.abs(State.dragState.startY - centerY);
             } else if (target === 'top') {
@@ -771,7 +894,7 @@ function handlePointerMove(e) {
             } else if (target === 'bottom') {
                 delta = dy; // dragging DOWN increases distance
             }
-            
+
             if (target === 'all') {
                 State.options.dist12 = Math.max(20, Math.min(1000, State.dragState.startSpacing12 + delta));
                 State.options.dist23 = Math.max(20, Math.min(1000, State.dragState.startSpacing23 + delta));
@@ -784,21 +907,45 @@ function handlePointerMove(e) {
             const dx = x - State.dragState.startX;
             // Exponential zoom for smooth, virtually infinite zooming
             let newScale = State.dragState.startScale * Math.exp(dx * 0.005);
-            if (newScale < 0.0001) newScale = 0.0001;
-            if (newScale > 1000000) newScale = 1000000;
-            
+            if (newScale < 1e-15) newScale = 1e-15;
+            if (newScale > 1e15) newScale = 1e15;
+
+            const ratio = newScale / State.dragState.startScale;
+            const w2 = canvas.clientWidth / 2;
+            const logicIn = (State.dragState.startX - State.dragState.startOffsetIn - w2) / State.dragState.startScale;
+            const logicOut = (State.dragState.startX - State.dragState.startOffsetOut - w2) / State.dragState.startScale;
+            const logicComp = (State.dragState.startX - State.dragState.startOffsetComp - w2) / State.dragState.startScale;
+
             if (State.dragState.axisTarget === 'all') {
                 State.view.scaleInput = newScale;
                 State.view.scaleF = newScale;
                 State.view.scaleG = newScale;
                 State.view.scaleH = newScale;
+                State.view.offsetIn = State.dragState.startX - w2 - logicIn * newScale;
+                State.view.offsetOut = State.dragState.startX - w2 - logicOut * newScale;
+                State.view.offsetComp = State.dragState.startX - w2 - logicComp * newScale;
+            } else if (State.dragState.axisTarget === 'in_out') {
+                State.view.scaleInput = newScale;
+                State.view.scaleF = newScale;
+                State.view.scaleG = newScale;
+                State.view.offsetIn = State.dragState.startX - w2 - logicIn * newScale;
+                State.view.offsetOut = State.dragState.startX - w2 - logicOut * newScale;
+            } else if (State.dragState.axisTarget === 'out_comp') {
+                State.view.scaleF = newScale;
+                State.view.scaleG = newScale;
+                State.view.scaleH = newScale;
+                State.view.offsetOut = State.dragState.startX - w2 - logicOut * newScale;
+                State.view.offsetComp = State.dragState.startX - w2 - logicComp * newScale;
             } else if (State.dragState.axisTarget === 'output') {
                 State.view.scaleF = newScale;
                 State.view.scaleG = newScale;
+                State.view.offsetOut = State.dragState.startX - w2 - logicOut * newScale;
             } else if (State.dragState.axisTarget === 'comp') {
                 State.view.scaleH = newScale;
+                State.view.offsetComp = State.dragState.startX - w2 - logicComp * newScale;
             } else {
                 State.view.scaleInput = newScale;
+                State.view.offsetIn = State.dragState.startX - w2 - logicIn * newScale;
             }
         }
     }
@@ -824,21 +971,26 @@ function handleTouchDown(e) {
         const rect = canvas.getBoundingClientRect();
         const t1 = e.touches[0];
         const t2 = e.touches[1];
-        
+
         const x1 = t1.clientX - rect.left;
         const y1 = t1.clientY - rect.top;
         const x2 = t2.clientX - rect.left;
         const y2 = t2.clientY - rect.top;
-        
+
         const dx = x2 - x1;
         const dy = y2 - y1;
         const initialDist = Math.hypot(dx, dy);
-        
+
+        const centerX = (x1 + x2) / 2;
         const centerY = (y1 + y2) / 2;
-        
+
         State.pinchState.active = true;
         State.pinchState.initialDist = initialDist;
-        
+        State.pinchState.initialX = centerX;
+        State.pinchState.initialOffsetIn = State.view.offsetIn;
+        State.pinchState.initialOffsetOut = State.view.offsetOut;
+        State.pinchState.initialOffsetComp = State.view.offsetComp;
+
         if (Math.abs(dy) > Math.abs(dx) * 1.5) {
             // Vertical pinch (spacing)
             State.pinchState.isVertical = true;
@@ -859,7 +1011,7 @@ function handleTouchDown(e) {
         } else {
             // Horizontal pinch (scaling)
             State.pinchState.isVertical = false;
-            
+
             const canvasCenterY = canvas.clientHeight / 2;
             const numAxes = (State.functions.h.enabled && (State.functions.f.enabled || State.functions.g.enabled)) ? 3 : 2;
             let axisY1, axisY2, axisY3;
@@ -871,7 +1023,7 @@ function handleTouchDown(e) {
                 axisY1 = axisY2 - State.options.dist12;
                 axisY3 = axisY2 + State.options.dist23;
             }
-            
+
             const hitArea = 60; // larger hit area for fingers
             if (Math.abs(centerY - axisY2) < hitArea) {
                 State.pinchState.axisTarget = 'output';
@@ -886,7 +1038,7 @@ function handleTouchDown(e) {
                 State.pinchState.axisTarget = 'all';
                 State.pinchState.initialScale = State.view.scaleInput;
             }
-            
+
             State.dragState.active = true;
             State.dragState.axisTarget = State.pinchState.axisTarget;
         }
@@ -901,22 +1053,22 @@ function handleTouchMove(e) {
         handlePointerMove(e);
     } else if (e.touches.length === 2 && State.pinchState.active) {
         e.preventDefault();
-        
+
         const rect = canvas.getBoundingClientRect();
         const t1 = e.touches[0];
         const t2 = e.touches[1];
-        
+
         const x1 = t1.clientX - rect.left;
         const y1 = t1.clientY - rect.top;
         const x2 = t2.clientX - rect.left;
         const y2 = t2.clientY - rect.top;
-        
+
         const dx = x2 - x1;
         const dy = y2 - y1;
         const currentDist = Math.hypot(dx, dy);
-        
+
         const ratio = currentDist / State.pinchState.initialDist;
-        
+
         if (State.pinchState.isVertical) {
             if (State.pinchState.spacingTarget === 'all') {
                 State.options.dist12 = Math.max(20, Math.min(1000, State.pinchState.initialSpacing12 * ratio));
@@ -928,21 +1080,33 @@ function handleTouchMove(e) {
             }
         } else {
             let newScale = State.pinchState.initialScale * ratio;
-            if (newScale < 0.0001) newScale = 0.0001;
-            if (newScale > 1000000) newScale = 1000000;
-            
+            if (newScale < 1e-15) newScale = 1e-15;
+            if (newScale > 1e15) newScale = 1e15;
+
+            const centerX = (x1 + x2) / 2;
+            const w2 = canvas.clientWidth / 2;
+            const logicIn = (State.pinchState.initialX - State.pinchState.initialOffsetIn - w2) / State.pinchState.initialScale;
+            const logicOut = (State.pinchState.initialX - State.pinchState.initialOffsetOut - w2) / State.pinchState.initialScale;
+            const logicComp = (State.pinchState.initialX - State.pinchState.initialOffsetComp - w2) / State.pinchState.initialScale;
+
             if (State.pinchState.axisTarget === 'all') {
                 State.view.scaleInput = newScale;
                 State.view.scaleF = newScale;
                 State.view.scaleG = newScale;
                 State.view.scaleH = newScale;
+                State.view.offsetIn = centerX - w2 - logicIn * newScale;
+                State.view.offsetOut = centerX - w2 - logicOut * newScale;
+                State.view.offsetComp = centerX - w2 - logicComp * newScale;
             } else if (State.pinchState.axisTarget === 'output') {
                 State.view.scaleF = newScale;
                 State.view.scaleG = newScale;
+                State.view.offsetOut = centerX - w2 - logicOut * newScale;
             } else if (State.pinchState.axisTarget === 'comp') {
                 State.view.scaleH = newScale;
+                State.view.offsetComp = centerX - w2 - logicComp * newScale;
             } else {
                 State.view.scaleInput = newScale;
+                State.view.offsetIn = centerX - w2 - logicIn * newScale;
             }
         }
     }
@@ -961,15 +1125,15 @@ function handleWheel(e) {
     const rect = canvas.getBoundingClientRect();
     const y = e.clientY - rect.top;
     const targetAxes = getPanTarget(y);
-    
+
     if (targetAxes.includes('in')) State.view.offsetIn -= e.deltaX;
     if (targetAxes.includes('out')) State.view.offsetOut -= e.deltaX;
     if (targetAxes.includes('comp')) State.view.offsetComp -= e.deltaX;
-    
+
     State.scrollState.activeAxes = targetAxes;
     clearTimeout(State.scrollState.timer);
     State.scrollState.timer = setTimeout(() => {
-                State.scrollState.activeAxes = [];
+        State.scrollState.activeAxes = [];
     }, 150);
 }
 
@@ -978,14 +1142,14 @@ function handleWheel(e) {
 function render() {
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
-    
+
     ctx.clearRect(0, 0, w, h);
     ctx.setLineDash([]);
-    
+
     // Determine axes positions
     const numAxes = (State.functions.h.enabled && (State.functions.f.enabled || State.functions.g.enabled)) ? 3 : 2;
     const centerY = h / 2;
-    
+
     let y1, y2, y3;
     if (numAxes === 2) {
         y1 = centerY - State.options.dist12 / 2;
@@ -995,21 +1159,23 @@ function render() {
         y1 = y2 - State.options.dist12;
         y3 = y2 + State.options.dist23;
     }
-    
+
     const isAxisActive = (name) => {
         const h = State.dragState.active ? State.dragState.axisTarget : State.hoverState.axisTarget;
-        if (!h || h === 'pan') return false;
+        if (!h || h === 'pan' || h === 'spacing') return false;
         if (h === 'all') return true;
+        if (h === 'in_out' && (name === 'input' || name === 'output')) return true;
+        if (h === 'out_comp' && (name === 'output' || name === 'comp')) return true;
         return h === name;
     };
-    
+
     const isScrolled = (name) => {
         if (State.dragState.active && State.dragState.axisTarget === 'pan') {
             return State.dragState.panTargetAxes.includes(name);
         }
         return State.scrollState.activeAxes.includes(name);
     }
-    
+
     // Draw Axes
     if (numAxes === 2) {
         drawAxis(y1, "IN", State.view.scaleInput, isAxisActive('input'), State.view.offsetIn, isScrolled('in'));
@@ -1019,19 +1185,19 @@ function render() {
         drawAxis(y2, "OUT 1 / IN 2", State.view.scaleF, isAxisActive('output'), State.view.offsetOut, isScrolled('out'));
         drawAxis(y3, "OUT 2", State.view.scaleH, isAxisActive('comp'), State.view.offsetComp, isScrolled('comp'));
     }
-    
+
     // Draw vertical double-sided arrow for spacing resize highlighting
     if (State.hoverState.axisTarget === 'spacing' || State.dragState.axisTarget === 'spacing' || State.pinchState.axisTarget === 'spacing') {
         let isRight = false;
         if (State.dragState.active) isRight = State.dragState.startX > canvas.clientWidth / 2;
         else if (State.hoverState.axisTarget === 'spacing') isRight = State.hoverState.x > canvas.clientWidth / 2;
-        
+
         const edgeX = isRight ? canvas.clientWidth - 20 : 20;
-        
+
         let target = State.hoverState.spacingTarget;
         if (State.dragState.active) target = State.dragState.spacingTarget;
         if (State.pinchState.active && State.pinchState.axisTarget === 'spacing') target = State.pinchState.spacingTarget;
-        
+
         let topY, botY;
         if (target === 'all') {
             topY = y1;
@@ -1046,29 +1212,29 @@ function render() {
             topY = y1;
             botY = y2;
         }
-        
+
         ctx.strokeStyle = '#80e535';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.moveTo(edgeX, topY);
         ctx.lineTo(edgeX, botY);
         ctx.stroke();
-        
+
         ctx.beginPath();
         ctx.moveTo(edgeX - 5, topY + 10);
         ctx.lineTo(edgeX, topY);
         ctx.lineTo(edgeX + 5, topY + 10);
         ctx.stroke();
-        
+
         ctx.beginPath();
         ctx.moveTo(edgeX - 5, botY - 10);
         ctx.lineTo(edgeX, botY);
         ctx.lineTo(edgeX + 5, botY - 10);
         ctx.stroke();
     }
-    
+
     let lastCompY = null;
-    
+
     // Reset h values display
     ['f', 'g'].forEach(key => {
         const inHEl = document.getElementById(`in-val-h-${key}`);
@@ -1076,70 +1242,201 @@ function render() {
         if (inHEl) inHEl.style.display = 'none';
         if (outHEl) outHEl.style.display = 'none';
     });
-    
+
+    const labelsToDraw = [];
+
     // Draw Functions
-    ['g', 'f'].forEach(key => {
+    const activeKeys = ['g', 'f'].filter(k => State.functions[k].enabled);
+
+    // First draw samples and traces
+    activeKeys.forEach(key => {
         const inputX = State.inputs[key];
         const outX = evalFunc(key, inputX);
-        
-        const inEl = document.getElementById(`in-val-${key}`);
-        const outEl = document.getElementById(`out-val-${key}`);
         const color = State.functions[key].color;
-        
-        if (inEl) {
-            inEl.innerText = formatVal(inputX);
-            inEl.style.color = color;
-        }
-        if (outEl) {
-            outEl.innerText = formatVal(outX);
-            outEl.style.color = color;
-        }
-        
-        if (!State.functions[key].enabled) return;
-        
+        const compColor = shadeColor(color, 20); // Lighter shaded color for h
+
         const scaleIn = State.view.scaleInput;
         const scaleOut = State.view[key === 'f' ? 'scaleF' : 'scaleG'];
         const scaleH = State.view.scaleH;
-        const compColor = shadeColor(color, 20); // Lighter shaded color for h
-        
+
         // Sampling
         if (State.functions[key].sampling) {
             drawSamples(key, inputX, y1, y2, y3, scaleIn, scaleOut, scaleH, color, compColor, State.view.offsetIn, State.view.offsetOut, State.view.offsetComp);
         }
-        
+
         // Traces
         if (State.functions[key].trace) {
             drawTraces(State.traces[key], y1, y2, y3, scaleIn, scaleOut, scaleH, color, compColor, key, State.view.offsetIn, State.view.offsetOut, State.view.offsetComp);
-        }
-        
-        drawDynagraphPair(inputX, outX, y1, y2, scaleIn, scaleOut, State.view.offsetIn, State.view.offsetOut, color, true, false, null, State.inputs.isShift ? `${key}(x)=${formatVal(outX)}` : formatVal(outX), State.functions.h.enabled, null, 15, State.hoverState.target === key);
-        
-        if (State.functions.h.enabled && isNaN(outX) === false) {
-            const outH = evalFunc('h', outX);
-            const isHovered = false;
-            
-            const inHEl = document.getElementById(`in-val-h-${key}`);
-            const outHEl = document.getElementById(`out-val-h-${key}`);
-            if (inHEl) {
-                inHEl.innerText = formatVal(outX);
-                inHEl.style.display = 'block';
-            }
-            if (outHEl) {
-                outHEl.innerText = formatVal(outH);
-                outHEl.style.display = 'block';
-            }
-            
-            drawDynagraphPair(outX, outH, y2, y3, scaleOut, scaleH, State.view.offsetOut, State.view.offsetComp, compColor, true, true, null, State.inputs.isShift ? `h(${key})=${formatVal(outH)}` : formatVal(outH), false, null, 15, isHovered, color);
-            
+
             // Draw h traces
-            if (State.functions[key].trace && State.functions.h.enabled) {
+            if (State.functions.h.enabled) {
                 drawTraces(State.traces[`h_${key}`], y2, y3, y3, scaleOut, scaleH, scaleH, compColor, compColor, `h_${key}`, State.view.offsetIn, State.view.offsetOut, State.view.offsetComp, color);
             }
         }
     });
 
+    // Pre-calculate positions and label sizes to detect overlap
+    const positions = {};
+    activeKeys.forEach(k => {
+        const inX = State.inputs[k];
+        const outX = evalFunc(k, inX);
+        const color = State.functions[k].color;
+
+        let labelTop = formatVal(inX, State.view.scaleInput);
+        let labelColor = color;
+        if (State.linkInputs && activeKeys.length === 2) {
+            if (k === 'g') {
+                labelTop = null;
+            } else {
+                labelColor = mixColors(State.functions.f.color, State.functions.g.color);
+            }
+        }
+
+        const labelBottom = State.options.fullLabels ? [
+            { text: k, color: color },
+            { text: '(', color: '#333' },
+            { text: formatVal(inX, State.view.scaleInput), color: color },
+            { text: ')', color: '#333' },
+            { text: ' = ', color: '#333' },
+            { text: formatVal(outX, State.view.scaleF), color: color }
+        ] : formatVal(outX, State.view.scaleF);
+
+        positions[k] = {
+            in: logicXToPx(inX, State.view.scaleInput, State.view.offsetIn),
+            out: logicXToPx(outX, State.view[k === 'f' ? 'scaleF' : 'scaleG'], State.view.offsetOut),
+            labelTop,
+            labelColor,
+            labelBottom,
+            widthIn: measureLabelWidth(ctx, labelTop),
+            widthOut: measureLabelWidth(ctx, labelBottom)
+        };
+        if (State.functions.h.enabled && !isNaN(outX)) {
+            const outH = evalFunc('h', outX);
+            const compColor = shadeColor(color, 20);
+            const labelHBottom = State.options.fullLabels ? [
+                { text: 'h', color: compColor },
+                { text: '(', color: '#333' },
+                { text: k, color: color },
+                { text: '(', color: '#333' },
+                { text: formatVal(inX, State.view.scaleInput), color: color },
+                { text: '))', color: '#333' },
+                { text: ' = ', color: '#333' },
+                { text: 'h', color: compColor },
+                { text: '(', color: '#333' },
+                { text: formatVal(outX, State.view.scaleF), color: color },
+                { text: ')', color: '#333' },
+                { text: ' = ', color: '#333' },
+                { text: formatVal(outH, State.view.scaleH), color: compColor }
+            ] : formatVal(outH, State.view.scaleH);
+
+            positions[k].comp = logicXToPx(outH, State.view.scaleH, State.view.offsetComp);
+            positions[k].labelHBottom = labelHBottom;
+            positions[k].widthComp = measureLabelWidth(ctx, labelHBottom);
+        }
+    });
+
+    // Then draw main points and collect labels
+    activeKeys.forEach(key => {
+        const inputX = State.inputs[key];
+        const outX = evalFunc(key, inputX);
+        const color = State.functions[key].color;
+        const compColor = shadeColor(color, 20);
+
+        const scaleIn = State.view.scaleInput;
+        const scaleOut = State.view[key === 'f' ? 'scaleF' : 'scaleG'];
+        const scaleH = State.view.scaleH;
+
+        const inEl = document.getElementById(`in-val-${key}`);
+        const outEl = document.getElementById(`out-val-${key}`);
+
+        if (inEl) {
+            inEl.innerText = formatVal(inputX, State.view.scaleInput);
+            inEl.style.color = color;
+        }
+        if (outEl) {
+            outEl.innerText = formatVal(outX, State.view.scaleF);
+            outEl.style.color = color;
+        }
+
+        let splitMode = null;
+        if (State.linkInputs && activeKeys.length === 2) {
+            splitMode = key === 'g' ? 'left' : 'right';
+        }
+
+        let labelTopAnchor = 'bottom';
+        let labelTopOffset = -10;
+        let labelBottomAnchor = 'top';
+        let labelBottomOffset = 15;
+
+        if (key === 'g' && activeKeys.includes('f')) {
+            const wIn = (positions.g.widthIn + positions.f.widthIn) / 2 + 10;
+            if (Math.abs(positions.g.in - positions.f.in) < wIn) {
+                labelTopAnchor = 'top';
+                labelTopOffset = 10;
+            }
+            const wOut = (positions.g.widthOut + positions.f.widthOut) / 2 + 10;
+            if (Math.abs(positions.g.out - positions.f.out) < wOut) {
+                labelBottomAnchor = 'bottom';
+                labelBottomOffset = -15;
+            }
+        }
+
+        let labelTop = positions[key].labelTop;
+        let labelColor = positions[key].labelColor;
+        const labelBottom = positions[key].labelBottom;
+
+        let isHovered = State.hoverState.target === key || State.dragState.target === key;
+        if (State.linkInputs && activeKeys.length === 2 && ['f', 'g'].includes(key) &&
+            (['f', 'g'].includes(State.hoverState.target) || ['f', 'g'].includes(State.dragState.target))) {
+            isHovered = true;
+        }
+
+        drawDynagraphPair(inputX, outX, y1, y2, scaleIn, scaleOut, State.view.offsetIn, State.view.offsetOut, color, true, false, {
+            labelTop, labelBottom, labelsToDraw, splitMode,
+            anchorIn: labelTopAnchor, labelOffsetIn: labelTopOffset,
+            anchorOut: labelBottomAnchor, labelOffsetOut: labelBottomOffset,
+            isHovered: isHovered,
+            labelColor: labelColor
+        });
+
+        if (State.functions.h.enabled && isNaN(outX) === false) {
+            const outH = evalFunc('h', outX);
+            const isHovered = false;
+
+            const inHEl = document.getElementById(`in-val-h-${key}`);
+            const outHEl = document.getElementById(`out-val-h-${key}`);
+            if (inHEl) {
+                inHEl.innerText = formatVal(outX, State.view.scaleF);
+                inHEl.style.display = 'block';
+            }
+            if (outHEl) {
+                outHEl.innerText = formatVal(outH, State.view.scaleH);
+                outHEl.style.display = 'block';
+            }
+
+            let labelHBottomAnchor = 'top';
+            let labelHBottomOffset = 15;
+            if (key === 'g' && activeKeys.includes('f') && positions.g.comp !== undefined && positions.f.comp !== undefined) {
+                const wComp = (positions.g.widthComp + positions.f.widthComp) / 2 + 10;
+                if (Math.abs(positions.g.comp - positions.f.comp) < wComp) {
+                    labelHBottomAnchor = 'bottom';
+                    labelHBottomOffset = -15;
+                }
+            }
+
+            const labelHTop = null; // Prevent double rendering since f/g already draws bottom label
+            const labelHBottom = positions[key].labelHBottom;
+            drawDynagraphPair(outX, outH, y2, y3, scaleOut, scaleH, State.view.offsetOut, State.view.offsetComp, compColor, true, true, {
+                labelTop: labelHTop, labelBottom: labelHBottom, labelsToDraw, isHovered, parentColor: color,
+                anchorOut: labelHBottomAnchor, labelOffsetOut: labelHBottomOffset
+            });
+        }
+    });
+
+    labelsToDraw.forEach(fn => fn());
+
     scheduleSave();
-    
+
     if (State.options.cartesianMode) {
         renderCartesian();
     }
@@ -1160,48 +1457,51 @@ function calculateStep(logicWidth, pixelWidth) {
     else if (normalized < 3.5) step = 2 * magnitude;
     else if (normalized < 7.5) step = 5 * magnitude;
     else step = 10 * magnitude;
-    
+
     if (step <= 0 || !isFinite(step)) step = 1;
     return step;
 }
 
 function drawAxis(y, label, scale, isHovered = false, offset = 0, isScrolled = false) {
     const w = canvas.clientWidth;
-    
+
+    const axisColor = isScrolled ? '#aaaaaa' : (isHovered ? '#80e535' : '#777777');
+
     // Line
     ctx.beginPath();
     ctx.moveTo(0, y);
     ctx.lineTo(w, y);
-    ctx.strokeStyle = isScrolled ? '#aaaaaa' : (isHovered ? '#80e535' : '#cfcfcf');
+    ctx.strokeStyle = axisColor;
     ctx.lineWidth = 2;
     ctx.stroke();
-    
+
     // Ticks
     const startX = pxToLogicX(0, scale, offset);
     const endX = pxToLogicX(w, scale, offset);
-    
+
     // Dynamic tick spacing for infinite zoom
     const logicWidth = endX - startX;
     let step = calculateStep(logicWidth, w);
-    
+
     const startTick = Math.floor(startX / step) * step;
-    
+
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     ctx.font = '10px "Space Mono"';
-    ctx.fillStyle = '#888';
-    
+    ctx.fillStyle = '#333';
+
     ctx.lineWidth = 1;
-    ctx.strokeStyle = isScrolled ? '#aaaaaa' : (isHovered ? '#80e535' : '#cfcfcf');
-    
+    ctx.strokeStyle = axisColor;
+    ctx.fillStyle = axisColor;
+
     for (let x = startTick; x <= endX; x += step) {
         const px = logicXToPx(x, scale, offset);
-        
+
         ctx.beginPath();
         ctx.moveTo(px, y - 5);
         ctx.lineTo(px, y + 5);
         ctx.stroke();
-        
+
         // Format tick labels
         let labelStr;
         if (step >= 1) labelStr = Math.round(x).toString();
@@ -1211,80 +1511,181 @@ function drawAxis(y, label, scale, isHovered = false, offset = 0, isScrolled = f
         }
         ctx.fillText(labelStr, px, y + 8);
     }
-    
+
     // Label
     ctx.textAlign = 'left';
     ctx.textBaseline = 'bottom';
     ctx.fillText(label, 10, y - 5);
 }
+function measureLabelWidth(ctx, labelObj) {
+    if (!labelObj) return 0;
+    const segments = Array.isArray(labelObj) ? labelObj : [{ text: labelObj }];
+    ctx.font = 'bold 12px "Space Mono"';
+    let totalW = 0;
+    segments.forEach(seg => {
+        totalW += ctx.measureText(seg.text).width;
+    });
+    return totalW + 16;
+}
 
-function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, offsetIn, offsetOut, color, isMain, isComp = false, labelTop = null, labelBottom = null, isIntermediate = false, labelColor = null, labelOffset = 15, isHovered = false, parentColor = null) {
+function drawLabelBox(ctx, labelObj, x, y, defaultColor, anchor = 'bottom') {
+    const segments = Array.isArray(labelObj) ? labelObj : [{ text: labelObj, color: defaultColor }];
+    ctx.font = 'bold 12px "Space Mono"';
+    let totalW = 0;
+    segments.forEach(seg => {
+        totalW += ctx.measureText(seg.text).width;
+    });
+    const w = totalW + 16;
+    const h = 22;
+
+    let bx = x - w / 2;
+    let by = anchor === 'bottom' ? y - h : y;
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.1)';
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetY = 2;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(bx, by, w, h, 4);
+    else ctx.rect(bx, by, w, h);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.strokeStyle = '#e0e0e0';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    let currX = bx + 8;
+    segments.forEach(seg => {
+        ctx.fillStyle = seg.color || defaultColor;
+        ctx.fillText(seg.text, currX, by + h / 2 + 1);
+        currX += ctx.measureText(seg.text).width;
+    });
+}
+
+function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, offsetIn, offsetOut, color, isMain, isComp = false, opts = {}) {
+    const {
+        labelTop = null,
+        labelBottom = null,
+        isIntermediate = false,
+        labelColor = null,
+        labelOffsetIn = -10,
+        labelOffsetOut = 15,
+        anchorIn = 'bottom',
+        anchorOut = 'top',
+        isHovered = false,
+        parentColor = null,
+        labelsToDraw = null,
+        customAlpha = null,
+        splitMode = null
+    } = opts;
+
     const pxIn = logicXToPx(logicIn, scaleIn, offsetIn);
     const pxOut = logicXToPx(logicOut, scaleOut, offsetOut);
-    const radius = isMain ? 6 : 3;
-    
+
+    const sampleRadius = State.options.samplingDensity > 25 ? 1 : (State.options.samplingDensity > 15 ? 1.5 : (State.options.samplingDensity > 8 ? 2 : 3));
+    const radius = isMain ? 6 : sampleRadius;
+
     const isOut = isNaN(logicOut);
-    
+    const baseAlpha = customAlpha !== null ? customAlpha : 1.0;
+
     if (isOut) {
         if (isComp && parentColor) {
-            const r = isMain ? 6 : 3;
+            const r = isMain ? 6 : sampleRadius;
             ctx.beginPath();
             ctx.arc(pxIn, y1, r, 0, Math.PI * 2);
-            ctx.globalAlpha = 1.0;
+            ctx.globalAlpha = baseAlpha;
             ctx.fillStyle = '#fff';
             ctx.fill();
-            ctx.globalAlpha = isMain ? 1.0 : 0.4;
+            ctx.globalAlpha = (isMain ? 1.0 : 0.4) * baseAlpha;
             ctx.strokeStyle = parentColor;
             ctx.lineWidth = isMain ? 2 : 1;
             ctx.stroke();
-            
+
             ctx.strokeStyle = color;
             ctx.lineWidth = isMain ? 1.5 : 1;
             const s = isMain ? 3 : 1.5;
-            ctx.beginPath();
-            ctx.moveTo(pxIn - s, y1 - s); ctx.lineTo(pxIn + s, y1 + s);
-            ctx.moveTo(pxIn + s, y1 - s); ctx.lineTo(pxIn - s, y1 + s);
-            ctx.stroke();
+            if (splitMode === 'left') {
+                ctx.beginPath();
+                ctx.moveTo(pxIn - s, y1 - s); ctx.lineTo(pxIn, y1);
+                ctx.moveTo(pxIn, y1); ctx.lineTo(pxIn - s, y1 + s);
+                ctx.stroke();
+            } else if (splitMode === 'right') {
+                ctx.beginPath();
+                ctx.moveTo(pxIn + s, y1 - s); ctx.lineTo(pxIn, y1);
+                ctx.moveTo(pxIn, y1); ctx.lineTo(pxIn + s, y1 + s);
+                ctx.stroke();
+            } else {
+                ctx.beginPath();
+                ctx.moveTo(pxIn - s, y1 - s); ctx.lineTo(pxIn + s, y1 + s);
+                ctx.moveTo(pxIn + s, y1 - s); ctx.lineTo(pxIn - s, y1 + s);
+                ctx.stroke();
+            }
         } else {
             // Out of domain - draw cross at input
+            if (isMain && !isComp) {
+                ctx.fillStyle = color;
+                ctx.globalAlpha = isHovered ? 0.4 : 0.2;
+                ctx.beginPath();
+                if (splitMode === 'left') {
+                    ctx.arc(pxIn, y1, 12, Math.PI / 2, Math.PI * 1.5);
+                } else if (splitMode === 'right') {
+                    ctx.arc(pxIn, y1, 12, -Math.PI / 2, Math.PI / 2);
+                } else {
+                    ctx.arc(pxIn, y1, 12, 0, Math.PI * 2);
+                }
+                ctx.fill();
+
+                ctx.globalAlpha = 1.0;
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            }
+            ctx.globalAlpha = 1.0;
             ctx.strokeStyle = color;
-            ctx.lineWidth = isMain ? 2 : 1;
-            const s = isMain ? 6 : 3;
-            ctx.beginPath();
-            ctx.moveTo(pxIn - s, y1 - s); ctx.lineTo(pxIn + s, y1 + s);
-            ctx.moveTo(pxIn + s, y1 - s); ctx.lineTo(pxIn - s, y1 + s);
-            ctx.stroke();
+            ctx.lineWidth = isMain ? 2 : 1.5;
+            const s = isMain ? 6 : Math.max(1.0, sampleRadius * 1.5);
+            if (splitMode === 'left') {
+                ctx.beginPath();
+                ctx.moveTo(pxIn - s, y1 - s); ctx.lineTo(pxIn, y1);
+                ctx.moveTo(pxIn, y1); ctx.lineTo(pxIn - s, y1 + s);
+                ctx.stroke();
+            } else if (splitMode === 'right') {
+                ctx.beginPath();
+                ctx.moveTo(pxIn + s, y1 - s); ctx.lineTo(pxIn, y1);
+                ctx.moveTo(pxIn, y1); ctx.lineTo(pxIn + s, y1 + s);
+                ctx.stroke();
+            } else {
+                ctx.beginPath();
+                ctx.moveTo(pxIn - s, y1 - s); ctx.lineTo(pxIn + s, y1 + s);
+                ctx.moveTo(pxIn + s, y1 - s); ctx.lineTo(pxIn - s, y1 + s);
+                ctx.stroke();
+            }
         }
         ctx.globalAlpha = 1.0;
+        if (isMain && labelsToDraw && labelTop) {
+            labelsToDraw.push(() => {
+                drawLabelBox(ctx, labelTop, pxIn, y1 - 10, labelColor || color, 'bottom');
+            });
+        }
         return; // don't draw arrow or output
     }
-    
+
     // Draw Arrow/Line BEFORE output point so points can cover the line if needed
     ctx.strokeStyle = color;
     ctx.fillStyle = color;
     ctx.lineWidth = isMain ? 2 : 1;
-    ctx.globalAlpha = isMain ? 1.0 : 0.4;
-    
+    ctx.globalAlpha = (isMain ? 1.0 : 0.4) * baseAlpha;
+
     if (isMain) {
         // Connect from center to center
         ctx.beginPath();
         ctx.moveTo(pxIn, y1);
         ctx.lineTo(pxOut, y2);
         ctx.stroke();
-        
-        // Draw arrow head at the border of the output circle
-        const angle = Math.atan2(y2 - y1, pxOut - pxIn);
-        const outRadius = isMain ? 6 : 3;
-        const tipX = pxOut - outRadius * Math.cos(angle);
-        const tipY = y2 - outRadius * Math.sin(angle);
-        
-        const headlen = 10;
-        ctx.beginPath();
-        ctx.moveTo(tipX, tipY);
-        ctx.lineTo(tipX - headlen * Math.cos(angle - Math.PI / 6), tipY - headlen * Math.sin(angle - Math.PI / 6));
-        ctx.lineTo(tipX - headlen * Math.cos(angle + Math.PI / 6), tipY - headlen * Math.sin(angle + Math.PI / 6));
-        ctx.lineTo(tipX, tipY);
-        ctx.fill();
     } else {
         // For sampling/tracing, just a simple line
         ctx.beginPath();
@@ -1292,50 +1693,83 @@ function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, offsetI
         ctx.lineTo(pxOut, y2);
         ctx.stroke();
     }
-    
+
     // Draw Input point outline
-    if (isMain) {
+    if (isMain && !isComp) {
         ctx.fillStyle = color;
-        ctx.globalAlpha = isHovered ? 0.3 : 0.1;
+        ctx.globalAlpha = isHovered ? 0.4 : 0.2;
         ctx.beginPath();
-        ctx.arc(pxIn, y1, 15, 0, Math.PI * 2);
+        if (splitMode === 'left') {
+            ctx.arc(pxIn, y1, 12, Math.PI / 2, Math.PI * 1.5);
+        } else if (splitMode === 'right') {
+            ctx.arc(pxIn, y1, 12, -Math.PI / 2, Math.PI / 2);
+        } else {
+            ctx.arc(pxIn, y1, 12, 0, Math.PI * 2);
+        }
         ctx.fill();
+
         ctx.globalAlpha = 1.0;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
     }
 
     // Draw Input point
     ctx.fillStyle = color;
+    ctx.globalAlpha = (isMain ? 1.0 : 0.5) * baseAlpha;
     ctx.beginPath();
-    ctx.arc(pxIn, y1, radius, 0, Math.PI * 2);
-    ctx.fill();
-    
-    if (isMain) {
-        ctx.fillStyle = labelColor || color;
-        ctx.font = '12px "Space Mono"';
-        ctx.textAlign = 'center';
-        if (labelTop) {
-            ctx.textBaseline = 'bottom';
-            ctx.fillText(labelTop, pxIn, y1 - 10);
-        }
+    if (splitMode === 'left') {
+        ctx.arc(pxIn, y1, radius, Math.PI / 2, Math.PI * 1.5);
+    } else if (splitMode === 'right') {
+        ctx.arc(pxIn, y1, radius, -Math.PI / 2, Math.PI / 2);
+    } else {
+        ctx.arc(pxIn, y1, radius, 0, Math.PI * 2);
     }
+    ctx.fill();
 
     // Output point
     if (isIntermediate) {
         ctx.fillStyle = color;
+        ctx.globalAlpha = 0.5 * baseAlpha;
         ctx.beginPath();
-        ctx.arc(pxOut, y2, isMain ? 6 : 3, 0, Math.PI * 2);
+        ctx.arc(pxOut, y2, radius, 0, Math.PI * 2);
         ctx.fill();
     } else {
         ctx.fillStyle = color;
+        ctx.globalAlpha = (isMain ? 1.0 : 0.5) * baseAlpha;
         ctx.beginPath();
-        ctx.arc(pxOut, y2, isMain ? 6 : 3, 0, Math.PI * 2);
+        ctx.arc(pxOut, y2, radius, 0, Math.PI * 2);
         ctx.fill();
+
+        if (isMain) {
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(pxOut, y2, radius + 1, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // Draw arrow head ON TOP of output circle and outline
+            const angle = Math.atan2(y2 - y1, pxOut - pxIn);
+            const tipX = pxOut - (radius + 2) * Math.cos(angle);
+            const tipY = y2 - (radius + 2) * Math.sin(angle);
+
+            const headlen = 10;
+            ctx.fillStyle = color;
+            ctx.globalAlpha = 1.0;
+            ctx.beginPath();
+            ctx.moveTo(tipX, tipY);
+            ctx.lineTo(tipX - headlen * Math.cos(angle - Math.PI / 6), tipY - headlen * Math.sin(angle - Math.PI / 6));
+            ctx.lineTo(tipX - headlen * Math.cos(angle + Math.PI / 6), tipY - headlen * Math.sin(angle + Math.PI / 6));
+            ctx.lineTo(tipX, tipY);
+            ctx.fill();
+        }
     }
-    
-    if (isMain && labelBottom) {
-        ctx.fillStyle = labelColor || color;
-        ctx.textBaseline = 'top';
-        ctx.fillText(labelBottom, pxOut, y2 + labelOffset);
+
+    if (isMain && labelsToDraw) {
+        labelsToDraw.push(() => {
+            if (labelTop) drawLabelBox(ctx, labelTop, pxIn, y1 + labelOffsetIn, labelColor || color, anchorIn);
+            if (labelBottom) drawLabelBox(ctx, labelBottom, pxOut, y2 + labelOffsetOut, labelColor || color, anchorOut);
+        });
     }
 }
 
@@ -1346,26 +1780,39 @@ function drawSamples(key, currentX, y1, y2, y3, scaleIn, scaleOut, scaleH, color
     const w = canvas.clientWidth;
     const logicLeft = pxToLogicX(0, scaleIn, offsetIn);
     const logicRight = pxToLogicX(w, scaleIn, offsetIn);
-    
+
     const step = Math.max(pixelsPerSample / scaleIn, 0.001);
     const startLogic = Math.floor(logicLeft / step) * step;
     const isCompEnabled = State.functions.h.enabled;
     const conn = State.options.compConnection;
-    
+
     ctx.globalAlpha = 0.3;
-    
+
+    let skipRate = 1;
+    if (density >= 25) skipRate = 5;
+    else if (density >= 15) skipRate = 4;
+    else if (density >= 10) skipRate = 3;
+    else if (density >= 5) skipRate = 2;
+
+    let i = 0;
     for (let x = startLogic; x <= logicRight; x += step) {
+        i++;
         if (Math.abs(x - currentX) < 0.001) continue;
-        
-        const out = evalFunc(key, x);
-        
+
+        const evalX = Math.round(x * 1e7) / 1e7;
+        const out = evalFunc(key, evalX);
+        if (isNaN(out) && skipRate > 1 && i % skipRate !== 0) continue;
+
         drawDynagraphPair(x, out, y1, y2, scaleIn, scaleOut, offsetIn, offsetOut, color, false);
-        
+
         // draw h sample if enabled
         if (isCompEnabled && key !== 'h' && !isNaN(out)) {
-            const hOut = evalFunc('h', out);
+            const evalOut = Math.round(out * 1e7) / 1e7;
+            const hOut = evalFunc('h', evalOut);
+            if (isNaN(hOut) && skipRate > 1 && i % skipRate !== 0) continue;
+
             if (conn === '2_to_3' || conn === 'both') {
-                drawDynagraphPair(out, hOut, y2, y3, scaleOut, scaleH, offsetOut, offsetComp, compColor, false, true, null, null, false, null, 15, false, color);
+                drawDynagraphPair(out, hOut, y2, y3, scaleOut, scaleH, offsetOut, offsetComp, compColor, false, true, { parentColor: color });
             }
             if (conn === '1_to_3' || conn === 'both') {
                 drawDynagraphPair(x, hOut, y1, y3, scaleIn, scaleH, offsetIn, offsetComp, color, false);
@@ -1376,71 +1823,96 @@ function drawSamples(key, currentX, y1, y2, y3, scaleIn, scaleOut, scaleH, color
 }
 
 function drawTraces(traceArray, y1, y2, y3, scaleIn, scaleOut, scaleH, color, compColor, key, offsetIn, offsetOut, offsetComp) {
-    if(!traceArray) return;
+    if (!traceArray) return;
     const isCompEnabled = State.functions.h.enabled;
     const conn = State.options.compConnection;
-    
-    traceArray.forEach(pt => {
+
+    traceArray.forEach((pt, idx) => {
         const offIn = key.startsWith('h_') ? offsetOut : offsetIn;
         const offOut = key.startsWith('h_') ? offsetComp : offsetOut;
-        
-        drawDynagraphPair(pt.in, pt.out, y1, y2, scaleIn, scaleOut, offIn, offOut, key.startsWith('h_') ? compColor : color, false);
-        
+
+        const alpha = 0.8 * (idx / (traceArray.length - 1 || 1));
+
+        drawDynagraphPair(pt.in, pt.out, y1, y2, scaleIn, scaleOut, offIn, offOut, key.startsWith('h_') ? compColor : color, false, false, { customAlpha: alpha });
+
         if (isCompEnabled && !key.startsWith('h_')) {
             const outH = evalFunc('h', pt.out);
             if (conn === '2_to_3' || conn === 'both') {
-                drawDynagraphPair(pt.out, outH, y2, y3, scaleOut, scaleH, offsetOut, offsetComp, compColor, false);
+                drawDynagraphPair(pt.out, outH, y2, y3, scaleOut, scaleH, offsetOut, offsetComp, compColor, false, false, { customAlpha: alpha });
             }
             if (conn === '1_to_3' || conn === 'both') {
-                drawDynagraphPair(pt.in, outH, y1, y3, scaleIn, scaleH, offsetIn, offsetComp, color, false);
+                drawDynagraphPair(pt.in, outH, y1, y3, scaleIn, scaleH, offsetIn, offsetComp, color, false, false, { customAlpha: alpha });
             }
         }
     });
 }
 
-const formatVal = (v) => isNaN(v) ? "NaN" : v.toFixed(2);
+const formatVal = (v, scale = null) => {
+    if (isNaN(v)) return "NaN";
+    const absV = Math.abs(v);
+    if (absV === 0) return "0";
+    
+    if (absV >= 1e6 || absV <= 1e-3) {
+        return v.toExponential(2);
+    }
+    
+    let dec = 2;
+    if (scale && typeof canvas !== 'undefined' && canvas && typeof calculateStep !== 'undefined') {
+        const w = canvas.clientWidth;
+        if (w > 0) {
+            const step = calculateStep(w / scale, w);
+            if (step < 1) {
+                const axisDec = Math.ceil(-Math.log10(step));
+                if (axisDec >= 2) dec = axisDec + 1;
+            }
+        }
+    }
+    return v.toFixed(dec);
+};
 
 function renderCartesian() {
     const fgCanvas = document.getElementById('cartesian-canvas-fg');
     const hCanvas = document.getElementById('cartesian-canvas-h');
     if (!fgCanvas || !hCanvas) return;
-    
+
     const fgCtx = fgCanvas.getContext('2d');
     const hCtx = hCanvas.getContext('2d');
-    
+
     const wFg = fgCanvas.clientWidth;
     const hFg = fgCanvas.clientHeight;
     const wH = hCanvas.clientWidth;
     const hH = hCanvas.clientHeight;
-    
+
     fgCtx.clearRect(0, 0, wFg, hFg);
     hCtx.clearRect(0, 0, wH, hH);
-    
+
     const dynaW = canvas.clientWidth;
-    
+
     const minLogicX_fg = pxToLogicX(0, State.view.scaleInput, State.view.offsetIn);
     const maxLogicX_fg = pxToLogicX(dynaW, State.view.scaleInput, State.view.offsetIn);
     const minLogicY_fg = pxToLogicX(0, State.view.scaleF, State.view.offsetOut);
     const maxLogicY_fg = pxToLogicX(dynaW, State.view.scaleF, State.view.offsetOut);
-    
+
     const minLogicX_h = pxToLogicX(0, State.view.scaleF, State.view.offsetOut);
     const maxLogicX_h = pxToLogicX(dynaW, State.view.scaleF, State.view.offsetOut);
     const minLogicY_h = pxToLogicX(0, State.view.scaleH, State.view.offsetComp);
     const maxLogicY_h = pxToLogicX(dynaW, State.view.scaleH, State.view.offsetComp);
-    
+
     const logicToPxX = (logicX, minL, maxL, w) => ((logicX - minL) / (maxL - minL)) * w;
     const logicToPxY = (logicY, minL, maxL, h) => h - ((logicY - minL) / (maxL - minL)) * h;
-    
+
     const drawCartesianAxes = (ctx, minX, maxX, minY, maxY, cw, ch, scaleX, scaleY) => {
+        if (cw <= 0 || ch <= 0) return;
+
         const y0 = logicToPxY(0, minY, maxY, ch);
         const x0 = logicToPxX(0, minX, maxX, cw);
-        
+
         // Grid
         const stepX = calculateStep(maxX - minX, cw);
         const startTickX = Math.floor(minX / stepX) * stepX;
         const stepY = calculateStep(maxY - minY, ch);
         const startTickY = Math.floor(minY / stepY) * stepY;
-        
+
         ctx.beginPath();
         ctx.strokeStyle = 'rgba(0,0,0,0.05)';
         ctx.lineWidth = 1;
@@ -1455,7 +1927,7 @@ function renderCartesian() {
         ctx.stroke();
 
         // Main Axes
-        ctx.strokeStyle = '#cfcfcf';
+        ctx.strokeStyle = '#b0b0b0';
         ctx.lineWidth = 2;
         ctx.beginPath();
         if (0 >= minY && 0 <= maxY) {
@@ -1465,137 +1937,217 @@ function renderCartesian() {
             ctx.moveTo(x0, 0); ctx.lineTo(x0, ch);
         }
         ctx.stroke();
-        
+
         // Ticks and numbers
         const clamp = (v, max) => Math.max(0, Math.min(max, v));
         const y0_c = clamp(y0, ch);
         const x0_c = clamp(x0, cw);
-        
+
         ctx.font = '10px "Space Mono"';
-        
+
         ctx.beginPath();
-        ctx.strokeStyle = '#cfcfcf';
+        ctx.strokeStyle = '#b0b0b0';
         ctx.lineWidth = 1;
         for (let x = startTickX; x <= maxX; x += stepX) {
             if (Math.abs(x) < 1e-9) continue;
             const px = logicToPxX(x, minX, maxX, cw);
             ctx.moveTo(px, y0_c - 4); ctx.lineTo(px, y0_c + 4);
-            
+
             ctx.textAlign = 'center';
-            ctx.textBaseline = 'top';
-            const str = formatVal(x);
-            ctx.stroke();
-            ctx.lineWidth = 3; ctx.strokeStyle = 'white'; ctx.strokeText(str, px, y0_c + 6);
-            ctx.fillStyle = '#888'; ctx.fillText(str, px, y0_c + 6);
-            ctx.beginPath(); ctx.strokeStyle = '#cfcfcf'; ctx.lineWidth = 1;
+            if (y0_c >= ch - 15) { // off bottom
+                ctx.textBaseline = 'bottom';
+                const str = formatVal(x, scaleX);
+                ctx.stroke();
+                ctx.lineWidth = 3; ctx.strokeStyle = 'white'; ctx.strokeText(str, px, y0_c - 6);
+                ctx.fillStyle = '#333'; ctx.fillText(str, px, y0_c - 6);
+            } else {
+                ctx.textBaseline = 'top';
+                const str = formatVal(x, scaleX);
+                ctx.stroke();
+                ctx.lineWidth = 3; ctx.strokeStyle = 'white'; ctx.strokeText(str, px, y0_c + 6);
+                ctx.fillStyle = '#333'; ctx.fillText(str, px, y0_c + 6);
+            }
+            ctx.beginPath(); ctx.strokeStyle = '#b0b0b0'; ctx.lineWidth = 1;
         }
-        
+
         for (let y = startTickY; y <= maxY; y += stepY) {
             if (Math.abs(y) < 1e-9) continue;
             const py = logicToPxY(y, minY, maxY, ch);
             ctx.moveTo(x0_c - 4, py); ctx.lineTo(x0_c + 4, py);
-            
-            ctx.textAlign = 'right';
+
             ctx.textBaseline = 'middle';
-            const str = formatVal(y);
-            ctx.stroke();
-            ctx.lineWidth = 3; ctx.strokeStyle = 'white'; ctx.strokeText(str, x0_c - 6, py);
-            ctx.fillStyle = '#888'; ctx.fillText(str, x0_c - 6, py);
-            ctx.beginPath(); ctx.strokeStyle = '#cfcfcf'; ctx.lineWidth = 1;
+            if (x0_c <= 15) { // off left
+                ctx.textAlign = 'left';
+                const str = formatVal(y, scaleY);
+                ctx.stroke();
+                ctx.lineWidth = 3; ctx.strokeStyle = 'white'; ctx.strokeText(str, x0_c + 6, py);
+                ctx.fillStyle = '#333'; ctx.fillText(str, x0_c + 6, py);
+            } else {
+                ctx.textAlign = 'right';
+                const str = formatVal(y, scaleY);
+                ctx.stroke();
+                ctx.lineWidth = 3; ctx.strokeStyle = 'white'; ctx.strokeText(str, x0_c - 6, py);
+                ctx.fillStyle = '#333'; ctx.fillText(str, x0_c - 6, py);
+            }
+            ctx.beginPath(); ctx.strokeStyle = '#b0b0b0'; ctx.lineWidth = 1;
         }
         ctx.stroke();
     };
-    
+
     drawCartesianAxes(fgCtx, minLogicX_fg, maxLogicX_fg, minLogicY_fg, maxLogicY_fg, wFg, hFg, State.view.scaleInput, State.view.scaleF);
     if (State.functions.h.enabled) {
         drawCartesianAxes(hCtx, minLogicX_h, maxLogicX_h, minLogicY_h, maxLogicY_h, wH, hH, State.view.scaleF, State.view.scaleH);
     }
-    
+
     const drawArrowHead = (ctx, x, y, dx, dy, size = 6) => {
         const angle = Math.atan2(dy, dx);
         ctx.moveTo(x, y);
-        ctx.lineTo(x - size * Math.cos(angle - Math.PI/6), y - size * Math.sin(angle - Math.PI/6));
-        ctx.lineTo(x - size * Math.cos(angle + Math.PI/6), y - size * Math.sin(angle + Math.PI/6));
+        ctx.lineTo(x - size * Math.cos(angle - Math.PI / 6), y - size * Math.sin(angle - Math.PI / 6));
+        ctx.lineTo(x - size * Math.cos(angle + Math.PI / 6), y - size * Math.sin(angle + Math.PI / 6));
         ctx.closePath();
     };
-    
-    const drawCartesianPoint = (ctx, logicX, logicY, minX, maxX, minY, maxY, cw, ch, color, isDashed = false) => {
+
+    const drawCartesianPoint = (ctx, logicX, logicY, minX, maxX, minY, maxY, cw, ch, color, isDashed = false, labelsToDraw = null, isComp = false, splitMode = null, labelColor = null, scaleX = null, scaleY = null) => {
         if (isNaN(logicX)) return;
         const px = logicToPxX(logicX, minX, maxX, cw);
-        
+
         const y0 = logicToPxY(0, minY, maxY, ch);
         const x0 = logicToPxX(0, minX, maxX, cw);
-        
+
         const clamp = (v, max) => Math.max(0, Math.min(max, v));
         const y0_c = clamp(y0, ch);
         const x0_c = clamp(x0, cw);
-        
-        if (isNaN(logicY)) {
+
+        let py;
+        if (!isNaN(logicY)) {
+            py = logicToPxY(logicY, minY, maxY, ch);
+            ctx.strokeStyle = color;
+            ctx.globalAlpha = 0.5;
+            if (isDashed) ctx.setLineDash([5, 5]);
+            ctx.beginPath();
+            ctx.moveTo(px, y0); ctx.lineTo(px, py); ctx.lineTo(x0, py);
+            ctx.stroke();
+
+            ctx.setLineDash([]);
+
+            // Draw filled input point
+            ctx.globalAlpha = 1.0;
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            if (splitMode === 'left') {
+                ctx.arc(px, y0_c, 3.5, Math.PI / 2, Math.PI * 1.5);
+            } else if (splitMode === 'right') {
+                ctx.arc(px, y0_c, 3.5, -Math.PI / 2, Math.PI / 2);
+            } else {
+                ctx.arc(px, y0_c, 3.5, 0, Math.PI * 2);
+            }
+            ctx.fill();
+            if (!splitMode) {
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            }
+
+            ctx.beginPath();
+            ctx.moveTo(px, y0);
+
+            // Draw arrow head at output axis
+            ctx.fillStyle = color;
+            ctx.globalAlpha = 1.0;
+            const dirX = Math.sign(x0 - px) || 1;
+            if (Math.abs(x0 - px) > 15) {
+                ctx.beginPath();
+                drawArrowHead(ctx, x0 - dirX * 4.5, py, dirX, 0, 6);
+                ctx.fill();
+            }
+
+            // Draw filled output point
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.arc(x0, py, 3.5, 0, Math.PI * 2);
+            ctx.fill();
             ctx.strokeStyle = color;
             ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(px - 4, y0_c - 4); ctx.lineTo(px + 4, y0_c + 4);
-            ctx.moveTo(px - 4, y0_c + 4); ctx.lineTo(px + 4, y0_c - 4);
             ctx.stroke();
-            
-            ctx.font = '10px "Space Mono"';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'bottom';
-            ctx.fillStyle = color;
-            ctx.fillText(formatVal(logicX), px, y0_c - 8);
+        } else {
+            // Out of domain
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 2;
+            ctx.globalAlpha = 1.0;
+
+            if (isComp) {
+                ctx.beginPath();
+                ctx.arc(px, y0_c, 3.5, 0, Math.PI * 2);
+                ctx.fillStyle = '#fff';
+                ctx.fill();
+                ctx.stroke();
+            }
+
+            const s = 3;
+            ctx.lineWidth = isComp ? 1 : 2;
+            if (splitMode === 'left') {
+                ctx.beginPath();
+                ctx.moveTo(px - s, y0_c - s); ctx.lineTo(px, y0_c);
+                ctx.moveTo(px, y0_c); ctx.lineTo(px - s, y0_c + s);
+                ctx.stroke();
+            } else if (splitMode === 'right') {
+                ctx.beginPath();
+                ctx.moveTo(px + s, y0_c - s); ctx.lineTo(px, y0_c);
+                ctx.moveTo(px, y0_c); ctx.lineTo(px + s, y0_c + s);
+                ctx.stroke();
+            } else {
+                ctx.beginPath();
+                ctx.moveTo(px - s, y0_c - s); ctx.lineTo(px + s, y0_c + s);
+                ctx.moveTo(px + s, y0_c - s); ctx.lineTo(px - s, y0_c + s);
+                ctx.stroke();
+            }
+
+            if (labelsToDraw) {
+                labelsToDraw.push(() => {
+                    const strX = formatVal(logicX, scaleX);
+                    ctx.font = 'bold 12px "Space Mono"';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'bottom';
+
+                    ctx.strokeStyle = '#fff';
+                    ctx.lineWidth = 3;
+                    ctx.strokeText(strX, px, y0_c - 10);
+                    ctx.fillStyle = labelColor || color;
+                    ctx.fillText(strX, px, y0_c - 10);
+                });
+            }
             return;
         }
-        
-        const py = logicToPxY(logicY, minY, maxY, ch);
-        
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1.5;
-        if (isDashed) ctx.setLineDash([4, 4]);
-        
-        ctx.beginPath();
-        ctx.moveTo(px, y0_c);
-        ctx.lineTo(px, py);
-        ctx.lineTo(x0_c, py);
-        ctx.stroke();
-        
-        ctx.setLineDash([]);
-        
-        // Output arrow head (solid) pointing towards Y-axis
-        if (Math.abs(x0_c - px) > 10) {
-            ctx.fillStyle = color;
-            ctx.beginPath();
-            const dirX = Math.sign(x0_c - px);
-            // Tip should be on border of output dot. Dot radius is 3.
-            drawArrowHead(ctx, x0_c - dirX * 3, py, dirX, 0);
-            ctx.fill();
+
+        if (labelsToDraw) {
+            labelsToDraw.push(() => {
+                const isUp = py < y0_c;
+                const strX = formatVal(logicX, scaleX);
+
+                ctx.font = 'bold 12px "Space Mono"';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = isUp ? 'top' : 'bottom';
+
+                ctx.strokeStyle = '#fff';
+                ctx.lineWidth = 3;
+                ctx.strokeText(strX, px, y0_c + (isUp ? 10 : -10));
+                ctx.fillStyle = labelColor || color;
+                ctx.fillText(strX, px, y0_c + (isUp ? 10 : -10));
+
+                const isRight = px > x0_c;
+                const strY = formatVal(logicY, scaleY);
+                ctx.textAlign = isRight ? 'right' : 'left';
+                ctx.textBaseline = 'middle';
+
+                let textY = py;
+                if (textY < 15) textY = 15;
+                if (textY > ch - 15) textY = ch - 15;
+
+                ctx.strokeText(strY, x0_c + (isRight ? -10 : 10), textY);
+                ctx.fillStyle = color;
+                ctx.fillText(strY, x0_c + (isRight ? -10 : 10), textY);
+            });
         }
-        
-        ctx.beginPath();
-        ctx.arc(x0_c, py, 3, 0, Math.PI * 2);
-        ctx.fillStyle = color;
-        ctx.fill();
-        
-        ctx.beginPath();
-        ctx.arc(px, y0_c, 3, 0, Math.PI * 2);
-        ctx.fillStyle = color;
-        ctx.fill();
-        
-        // Text labels dynamically offset
-        ctx.font = '10px "Space Mono"';
-        ctx.textAlign = 'center';
-        // Input text on X axis
-        const isUp = py < y0_c;
-        ctx.textBaseline = isUp ? 'top' : 'bottom';
-        const strX = formatVal(logicX);
-        ctx.fillStyle = color;
-        ctx.fillText(strX, px, y0_c + (isUp ? 8 : -8));
-        
-        // Output text on Y axis
-        const isRight = px > x0_c;
-        ctx.textAlign = isRight ? 'right' : 'left';
-        ctx.textBaseline = 'middle';
-        const strY = formatVal(logicY);
-        ctx.fillText(strY, x0_c + (isRight ? -8 : 8), py);
     };
 
     const drawCartTraces = (traces, ctx, minX, maxX, minY, maxY, cw, ch, color, isDashed = false) => {
@@ -1603,28 +2155,31 @@ function renderCartesian() {
         const clamp = (v, max) => Math.max(0, Math.min(max, v));
         const y0_c = clamp(logicToPxY(0, minY, maxY, ch), ch);
         const x0_c = clamp(logicToPxX(0, minX, maxX, cw), cw);
-        
-        traces.forEach(t => {
+
+        traces.forEach((t, idx) => {
             const px = logicToPxX(t.in, minX, maxX, cw);
+            const alphaRatio = (idx / (traces.length - 1 || 1));
+
             if (!isNaN(t.out)) {
                 const py = logicToPxY(t.out, minY, maxY, ch);
-                
+
                 ctx.strokeStyle = color;
-                ctx.globalAlpha = 0.05;
-                if (isDashed) ctx.setLineDash([4,4]);
+                ctx.globalAlpha = 0.2 * alphaRatio;
+                if (isDashed) ctx.setLineDash([4, 4]);
                 ctx.beginPath();
                 ctx.moveTo(px, y0_c); ctx.lineTo(px, py); ctx.lineTo(x0_c, py);
                 ctx.stroke();
-                
+
                 ctx.setLineDash([]);
+
                 ctx.fillStyle = color;
-                ctx.globalAlpha = 0.5;
+                ctx.globalAlpha = 0.5 * alphaRatio;
                 ctx.beginPath();
-                ctx.arc(px, py, 1.0, 0, Math.PI*2);
+                ctx.arc(px, py, 1.0, 0, Math.PI * 2);
                 ctx.fill();
             } else {
                 ctx.strokeStyle = color;
-                ctx.globalAlpha = 0.5;
+                ctx.globalAlpha = 0.5 * alphaRatio;
                 ctx.lineWidth = 1;
                 const s = 1.5;
                 ctx.beginPath();
@@ -1635,40 +2190,52 @@ function renderCartesian() {
         });
         ctx.globalAlpha = 1.0;
     };
-    
+
     const drawCartSamples = (key, ctx, minX, maxX, minY, maxY, cw, ch, color, isDashed = false) => {
         const density = State.options.samplingDensity;
         const pixelsPerSample = 100 / density;
         const step = Math.max((maxX - minX) / cw * pixelsPerSample, 0.001);
-        
+
         const clamp = (v, max) => Math.max(0, Math.min(max, v));
         const y0_c = clamp(logicToPxY(0, minY, maxY, ch), ch);
         const x0_c = clamp(logicToPxX(0, minX, maxX, cw), cw);
-        
+
+        const sampleRadius = density > 25 ? 1 : (density > 15 ? 1.5 : (density > 8 ? 2 : 3));
+        let skipRate = 1;
+        if (density >= 25) skipRate = 5;
+        else if (density >= 15) skipRate = 4;
+        else if (density >= 10) skipRate = 3;
+        else if (density >= 5) skipRate = 2;
+
+        let i = 0;
         for (let x = minX; x <= maxX; x += step) {
-            const out = evalFunc(key, x);
+            i++;
+            const evalX = Math.round(x * 1e7) / 1e7;
+            const out = evalFunc(key, evalX);
             const px = logicToPxX(x, minX, maxX, cw);
             if (!isNaN(out)) {
                 const py = logicToPxY(out, minY, maxY, ch);
-                
+
                 ctx.strokeStyle = color;
-                ctx.globalAlpha = 0.05;
-                if (isDashed) ctx.setLineDash([4,4]);
+                ctx.globalAlpha = 0.2;
+                if (isDashed) ctx.setLineDash([4, 4]);
                 ctx.beginPath();
                 ctx.moveTo(px, y0_c); ctx.lineTo(px, py); ctx.lineTo(x0_c, py);
                 ctx.stroke();
-                
+
                 ctx.setLineDash([]);
+
                 ctx.fillStyle = color;
-                ctx.globalAlpha = 0.2;
+                ctx.globalAlpha = 0.5; // less transparent so it mixes nicely
                 ctx.beginPath();
-                ctx.arc(px, py, 1.0, 0, Math.PI * 2);
+                ctx.arc(px, py, sampleRadius, 0, Math.PI * 2);
                 ctx.fill();
             } else {
+                if (skipRate > 1 && i % skipRate !== 0) continue;
                 ctx.strokeStyle = color;
-                ctx.globalAlpha = 0.2;
-                ctx.lineWidth = 1;
-                const s = 1.5;
+                ctx.globalAlpha = 0.5;
+                ctx.lineWidth = 1.5;
+                const s = 1.0;
                 ctx.beginPath();
                 ctx.moveTo(px - s, y0_c - s); ctx.lineTo(px + s, y0_c + s);
                 ctx.moveTo(px + s, y0_c - s); ctx.lineTo(px - s, y0_c + s);
@@ -1677,33 +2244,54 @@ function renderCartesian() {
         }
         ctx.globalAlpha = 1.0;
     };
-    
-    ['g', 'f'].forEach(key => {
-        if (!State.functions[key].enabled) return;
+
+    const activeKeys = ['g', 'f'].filter(k => State.functions[k].enabled);
+
+    activeKeys.forEach(key => {
+        const color = State.functions[key].color;
+        if (State.functions[key].sampling) drawCartSamples(key, fgCtx, minLogicX_fg, maxLogicX_fg, minLogicY_fg, maxLogicY_fg, wFg, hFg, color, false);
+        if (State.functions[key].trace) drawCartTraces(State.traces[key], fgCtx, minLogicX_fg, maxLogicX_fg, minLogicY_fg, maxLogicY_fg, wFg, hFg, color, false);
+    });
+
+    if (State.functions.h.enabled) {
+        activeKeys.forEach(key => {
+            const compColor = shadeColor(State.functions[key].color, 20);
+            if (State.functions[key].sampling) drawCartSamples('h', hCtx, minLogicX_h, maxLogicX_h, minLogicY_h, maxLogicY_h, wH, hH, compColor, false);
+            if (State.functions[key].trace) drawCartTraces(State.traces[`h_${key}`], hCtx, minLogicX_h, maxLogicX_h, minLogicY_h, maxLogicY_h, wH, hH, compColor, false);
+        });
+    }
+
+    const cartLabels = [];
+
+    activeKeys.forEach(key => {
         const color = State.functions[key].color;
         const inX = State.inputs[key];
         const outY = evalFunc(key, inX);
-        
-        if (State.functions[key].sampling) drawCartSamples(key, fgCtx, minLogicX_fg, maxLogicX_fg, minLogicY_fg, maxLogicY_fg, wFg, hFg, color, false);
-        if (State.functions[key].trace) drawCartTraces(State.traces[key], fgCtx, minLogicX_fg, maxLogicX_fg, minLogicY_fg, maxLogicY_fg, wFg, hFg, color, false);
-        
-        drawCartesianPoint(fgCtx, inX, outY, minLogicX_fg, maxLogicX_fg, minLogicY_fg, maxLogicY_fg, wFg, hFg, color, false);
+        let splitMode = null;
+        let cartLabelsParam = cartLabels;
+        let labelColor = null;
+        if (State.linkInputs && activeKeys.length === 2) {
+            splitMode = key === 'g' ? 'left' : 'right';
+            if (key === 'g') {
+                cartLabelsParam = null;
+            } else {
+                labelColor = mixColors(State.functions.f.color, State.functions.g.color);
+            }
+        }
+        drawCartesianPoint(fgCtx, inX, outY, minLogicX_fg, maxLogicX_fg, minLogicY_fg, maxLogicY_fg, wFg, hFg, color, false, cartLabelsParam, false, splitMode, labelColor, State.view.scaleInput, State.view.scaleF);
     });
-    
+
     if (State.functions.h.enabled) {
-        const key = State.hoverState.target === 'g' && State.functions.g.enabled ? 'g' : 'f';
-        if (State.functions[key].enabled) {
+        activeKeys.forEach(key => {
             const inX = State.inputs[key];
             const outY = evalFunc(key, inX);
             const outH = evalFunc('h', outY);
             const compColor = shadeColor(State.functions[key].color, 20);
-            
-            if (State.functions.h.sampling) drawCartSamples('h', hCtx, minLogicX_h, maxLogicX_h, minLogicY_h, maxLogicY_h, wH, hH, compColor, true);
-            if (State.functions.h.trace) drawCartTraces(State.traces[`h_${key}`], hCtx, minLogicX_h, maxLogicX_h, minLogicY_h, maxLogicY_h, wH, hH, compColor, true);
-            
-            drawCartesianPoint(hCtx, outY, outH, minLogicX_h, maxLogicX_h, minLogicY_h, maxLogicY_h, wH, hH, compColor, true);
-        }
+            drawCartesianPoint(hCtx, outY, outH, minLogicX_h, maxLogicX_h, minLogicY_h, maxLogicY_h, wH, hH, compColor, false, cartLabels, true, null, null, State.view.scaleF, State.view.scaleH);
+        });
     }
+
+    cartLabels.forEach(fn => fn());
 }
 
 window.onload = init;

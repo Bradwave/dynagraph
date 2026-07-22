@@ -113,7 +113,12 @@ canvas {
     border-radius: var(--radius-md);
     padding: 8px 12px;
     box-shadow: 0 2px 6px rgba(0,0,0,0.02);
-    transition: opacity 0.2s, border-color 0.2s;
+    transition: opacity 0.2s, border-color 0.2s, box-shadow 0.2s;
+    cursor: pointer;
+}
+.function-box.selected {
+    box-shadow: 0 0 0 1px var(--func-color, #999);
+    border-color: var(--func-color, #999);
 }
 .function-box.hidden {
     opacity: 0.4;
@@ -323,6 +328,10 @@ canvas {
     opacity: 0;
     pointer-events: none;
     transform: scale(0.95);
+}
+
+#settings-menu {
+    --color-accent: #444;
 }
 
 /* Controls inside floating menu */
