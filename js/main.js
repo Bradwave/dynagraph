@@ -21,14 +21,21 @@ const State = {
         samplingDensity: 10,
         dist12: 150,
         dist23: 150,
-        compConnection: '2_to_3' // '2_to_3', '1_to_3', 'both'
+        compConnection: '2_to_3', // '2_to_3', '1_to_3', 'both'
+        cartesianMode: false
     },
     view: {
-        offsetX: 0, // Pan offset
-        scaleF: 50,  // pixels per unit
-        scaleG: 50,
-        scaleH: 50,
-        scaleInput: 50 // Common scale for input axes if syncResize is true
+        scaleInput: 40,
+        scaleF: 40,
+        scaleG: 40,
+        scaleH: 40,
+        offsetIn: 0,
+        offsetOut: 0,
+        offsetComp: 0
+    },
+    scrollState: {
+        activeAxes: [],
+        timer: null
     },
     traces: {
         f: [], // array of {in, out}
@@ -151,12 +158,28 @@ function updateUIFromState() {
         }
     });
     
+    const cartBoxH = document.getElementById('cartesian-box-h');
+    if (cartBoxH) {
+        const wasHidden = cartBoxH.classList.contains('hidden');
+        if (State.functions.h.enabled) {
+            cartBoxH.classList.remove('hidden');
+            if (wasHidden) resizeCanvas();
+        } else {
+            cartBoxH.classList.add('hidden');
+        }
+    }
+    
     const syncBtn = document.getElementById('btn-sync');
     if(syncBtn) {
         if(State.linkInputs) syncBtn.classList.add('active');
         else syncBtn.classList.remove('active');
     }
 
+    const cartToggle = document.getElementById('cartesian-mode-toggle');
+    if (cartToggle) {
+        cartToggle.checked = State.options.cartesianMode;
+    }
+    
     document.getElementById('composition-options').style.display = State.functions.h.enabled ? 'flex' : 'none';
     document.getElementById('comp-connection-type').value = State.options.compConnection;
     document.getElementById('sampling-density').value = State.options.samplingDensity;
@@ -185,7 +208,22 @@ function resizeCanvas() {
     const parent = canvas.parentElement;
     canvas.width = parent.clientWidth * window.devicePixelRatio;
     canvas.height = parent.clientHeight * window.devicePixelRatio;
+    canvas.style.width = `${parent.clientWidth}px`;
+    canvas.style.height = `${parent.clientHeight}px`;
     ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+    
+    const fgCanvas = document.getElementById('cartesian-canvas-fg');
+    if (fgCanvas && fgCanvas.parentElement) {
+        fgCanvas.width = fgCanvas.parentElement.clientWidth * window.devicePixelRatio;
+        fgCanvas.height = fgCanvas.parentElement.clientHeight * window.devicePixelRatio;
+        fgCanvas.getContext('2d').scale(window.devicePixelRatio, window.devicePixelRatio);
+    }
+    const hCanvas = document.getElementById('cartesian-canvas-h');
+    if (hCanvas && hCanvas.parentElement) {
+        hCanvas.width = hCanvas.parentElement.clientWidth * window.devicePixelRatio;
+        hCanvas.height = hCanvas.parentElement.clientHeight * window.devicePixelRatio;
+        hCanvas.getContext('2d').scale(window.devicePixelRatio, window.devicePixelRatio);
+    }
     render();
 }
 
@@ -322,13 +360,58 @@ function initUI() {
         document.getElementById('density-display').innerText = e.target.value;
     });
 
+    // Cartesian Mode Toggle
+    const cartToggle = document.getElementById('cartesian-mode-toggle');
+    const cartContainer = document.getElementById('cartesian-container');
+    if (cartToggle) {
+        if (State.options.cartesianMode && cartContainer) {
+            cartContainer.classList.remove('hidden');
+        }
+        
+        cartToggle.addEventListener('change', (e) => {
+            State.options.cartesianMode = e.target.checked;
+            
+            const sizeGroup = document.getElementById('cartesian-size-group');
+            if (sizeGroup) {
+                if (State.options.cartesianMode) sizeGroup.classList.remove('disabled');
+                else sizeGroup.classList.add('disabled');
+            }
+            
+            if (cartContainer) {
+                if (State.options.cartesianMode) {
+                    cartContainer.classList.remove('hidden');
+                    resizeCanvas();
+                } else {
+                    cartContainer.classList.add('hidden');
+                }
+            }
+            updateUIFromState();
+        });
+    }
+
+    const sizeGroup = document.getElementById('cartesian-size-group');
+    if (sizeGroup) {
+        if (!State.options.cartesianMode) sizeGroup.classList.add('disabled');
+    }
+    const sizeSlider = document.getElementById('cartesian-size');
+    if (sizeSlider) {
+        sizeSlider.addEventListener('input', (e) => {
+            if (cartContainer) {
+                cartContainer.style.setProperty('--cartesian-custom-size', e.target.value + 'px');
+                resizeCanvas();
+            }
+        });
+    }
+
     // Reset View
     document.getElementById('reset-view-btn').addEventListener('click', () => {
-        State.view.offsetX = 0;
-        State.view.scaleInput = 50;
-        State.view.scaleF = 50;
-        State.view.scaleG = 50;
-        State.view.scaleH = 50;
+        State.view.offsetIn = 0;
+        State.view.offsetOut = 0;
+        State.view.offsetComp = 0;
+        State.view.scaleInput = 40;
+        State.view.scaleF = 40;
+        State.view.scaleG = 40;
+        State.view.scaleH = 40;
         State.inputs.f = 1.0;
         State.inputs.g = 1.0;
         clearTraces();
@@ -421,16 +504,44 @@ function setupCanvasInteractions() {
 }
 
 // Transform utilities
-// Physical X to Logical X (for input lines)
-function pxToLogicX(px, scale) {
-    const centerX = canvas.clientWidth / 2;
-    return (px - centerX - State.view.offsetX) / scale;
+function logicXToPx(logicX, scale, offset = 0) {
+    return canvas.clientWidth / 2 + (logicX * scale) + offset;
 }
 
-// Logical X to Physical X
-function logicXToPx(logicX, scale) {
-    const centerX = canvas.clientWidth / 2;
-    return logicX * scale + centerX + State.view.offsetX;
+function pxToLogicX(px, scale, offset = 0) {
+    return (px - offset - canvas.clientWidth / 2) / scale;
+}
+
+function getPanTarget(y) {
+    const rect = canvas.getBoundingClientRect();
+    const h = rect.height;
+    const centerY = h / 2;
+    const numAxes = (State.functions.h.enabled && (State.functions.f.enabled || State.functions.g.enabled)) ? 3 : 2;
+    
+    let y1, y2, y3;
+    if (numAxes === 2) {
+        y1 = centerY - State.options.dist12 / 2;
+        y2 = centerY + State.options.dist12 / 2;
+    } else {
+        y2 = centerY;
+        y1 = y2 - State.options.dist12;
+        y3 = y2 + State.options.dist23;
+    }
+
+    const hitArea = 40;
+    if (y < y1 - hitArea) return ['in', 'out', 'comp'];
+    if (Math.abs(y - y1) <= hitArea) return ['in'];
+    if (y > y1 + hitArea && y < y2 - hitArea) return ['in', 'out'];
+    if (Math.abs(y - y2) <= hitArea) return ['out'];
+    
+    if (numAxes === 3) {
+        if (y > y2 + hitArea && y < y3 - hitArea) return ['out', 'comp'];
+        if (Math.abs(y - y3) <= hitArea) return ['comp'];
+        if (y > y3 + hitArea) return ['in', 'out', 'comp'];
+    } else {
+        if (y > y2 + hitArea) return ['in', 'out', 'comp'];
+    }
+    return ['in', 'out', 'comp'];
 }
 
 // Interaction Handlers (Simplified for Plan implementation)
@@ -501,8 +612,8 @@ function handlePointerDown(e) {
 
     if (Math.abs(y - y1) < hitRadius) {
         // Check dots
-        const pxF = logicXToPx(State.inputs.f, State.options.syncResize ? State.view.scaleInput : State.view.scaleInput);
-        const pxG = logicXToPx(State.inputs.g, State.options.syncResize ? State.view.scaleInput : State.view.scaleInput);
+        const pxF = logicXToPx(State.inputs.f, State.view.scaleInput, State.view.offsetIn);
+        const pxG = logicXToPx(State.inputs.g, State.view.scaleInput, State.view.offsetIn);
         
         if (State.functions.f.enabled && Math.abs(x - pxF) < hitRadius) {
             hit = 'f';
@@ -517,15 +628,21 @@ function handlePointerDown(e) {
             // Pan
             State.dragState.active = true;
             State.dragState.axisTarget = 'pan';
+            State.dragState.panTargetAxes = getPanTarget(y);
             State.dragState.startX = x;
-            State.dragState.startOffset = State.view.offsetX;
+            State.dragState.startOffsetIn = State.view.offsetIn;
+            State.dragState.startOffsetOut = State.view.offsetOut;
+            State.dragState.startOffsetComp = State.view.offsetComp;
         }
     } else {
         // Pan
         State.dragState.active = true;
         State.dragState.axisTarget = 'pan';
+        State.dragState.panTargetAxes = getPanTarget(y);
         State.dragState.startX = x;
-        State.dragState.startOffset = State.view.offsetX;
+        State.dragState.startOffsetIn = State.view.offsetIn;
+        State.dragState.startOffsetOut = State.view.offsetOut;
+        State.dragState.startOffsetComp = State.view.offsetComp;
     }
 }
 
@@ -582,8 +699,8 @@ function handlePointerMove(e) {
                 newHoverAxis = 'all';
             }
         } else if (Math.abs(y - y1) < hitRadius) {
-            const pxF = logicXToPx(State.inputs.f, State.view.scaleInput);
-            const pxG = logicXToPx(State.inputs.g, State.view.scaleInput);
+            const pxF = logicXToPx(State.inputs.f, State.view.scaleInput, State.view.offsetIn);
+            const pxG = logicXToPx(State.inputs.g, State.view.scaleInput, State.view.offsetIn);
             if (State.functions.f.enabled && Math.abs(x - pxF) < hitRadius) {
                 newHoverTarget = 'f';
             } else if (State.functions.g.enabled && Math.abs(x - pxG) < hitRadius && !State.linkInputs) {
@@ -613,7 +730,7 @@ function handlePointerMove(e) {
     if (State.dragState.target) {
         // Move input dot
         const scale = State.view.scaleInput;
-        const newLogicX = pxToLogicX(x, scale);
+        const newLogicX = pxToLogicX(x, scale, State.view.offsetIn);
         
         State.inputs[State.dragState.target] = newLogicX;
         if (State.linkInputs) {
@@ -635,7 +752,10 @@ function handlePointerMove(e) {
             }
         }
     } else if (State.dragState.axisTarget === 'pan') {
-        State.view.offsetX = State.dragState.startOffset + (x - State.dragState.startX);
+        const dx = x - State.dragState.startX;
+        if (State.dragState.panTargetAxes.includes('in')) State.view.offsetIn = State.dragState.startOffsetIn + dx;
+        if (State.dragState.panTargetAxes.includes('out')) State.view.offsetOut = State.dragState.startOffsetOut + dx;
+        if (State.dragState.panTargetAxes.includes('comp')) State.view.offsetComp = State.dragState.startOffsetComp + dx;
     } else if (State.dragState.isShift) {
         // Zoom/Resize
         if (State.dragState.axisTarget === 'spacing') {
@@ -838,16 +958,29 @@ function handleTouchUp(e) {
 
 function handleWheel(e) {
     e.preventDefault();
-    // Scroll to pan
-    State.view.offsetX -= e.deltaX;
+    const rect = canvas.getBoundingClientRect();
+    const y = e.clientY - rect.top;
+    const targetAxes = getPanTarget(y);
+    
+    if (targetAxes.includes('in')) State.view.offsetIn -= e.deltaX;
+    if (targetAxes.includes('out')) State.view.offsetOut -= e.deltaX;
+    if (targetAxes.includes('comp')) State.view.offsetComp -= e.deltaX;
+    
+    State.scrollState.activeAxes = targetAxes;
+    clearTimeout(State.scrollState.timer);
+    State.scrollState.timer = setTimeout(() => {
+                State.scrollState.activeAxes = [];
+    }, 150);
 }
 
 // Rendering
+
 function render() {
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
     
     ctx.clearRect(0, 0, w, h);
+    ctx.setLineDash([]);
     
     // Determine axes positions
     const numAxes = (State.functions.h.enabled && (State.functions.f.enabled || State.functions.g.enabled)) ? 3 : 2;
@@ -870,14 +1003,21 @@ function render() {
         return h === name;
     };
     
+    const isScrolled = (name) => {
+        if (State.dragState.active && State.dragState.axisTarget === 'pan') {
+            return State.dragState.panTargetAxes.includes(name);
+        }
+        return State.scrollState.activeAxes.includes(name);
+    }
+    
     // Draw Axes
     if (numAxes === 2) {
-        drawAxis(y1, "IN", State.view.scaleInput, isAxisActive('input'));
-        drawAxis(y2, "OUT", State.view.scaleF, isAxisActive('output'));
+        drawAxis(y1, "IN", State.view.scaleInput, isAxisActive('input'), State.view.offsetIn, isScrolled('in'));
+        drawAxis(y2, "OUT", State.view.scaleF, isAxisActive('output'), State.view.offsetOut, isScrolled('out'));
     } else {
-        drawAxis(y1, "IN 1", State.view.scaleInput, isAxisActive('input'));
-        drawAxis(y2, "OUT 1 / IN 2", State.view.scaleF, isAxisActive('output'));
-        drawAxis(y3, "OUT 2", State.view.scaleH, isAxisActive('comp'));
+        drawAxis(y1, "IN 1", State.view.scaleInput, isAxisActive('input'), State.view.offsetIn, isScrolled('in'));
+        drawAxis(y2, "OUT 1 / IN 2", State.view.scaleF, isAxisActive('output'), State.view.offsetOut, isScrolled('out'));
+        drawAxis(y3, "OUT 2", State.view.scaleH, isAxisActive('comp'), State.view.offsetComp, isScrolled('comp'));
     }
     
     // Draw vertical double-sided arrow for spacing resize highlighting
@@ -908,7 +1048,7 @@ function render() {
         }
         
         ctx.strokeStyle = '#80e535';
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.moveTo(edgeX, topY);
         ctx.lineTo(edgeX, botY);
@@ -928,7 +1068,6 @@ function render() {
     }
     
     let lastCompY = null;
-    const formatVal = (v) => isNaN(v) ? "NaN" : v.toFixed(2);
     
     // Reset h values display
     ['f', 'g'].forEach(key => {
@@ -965,90 +1104,54 @@ function render() {
         
         // Sampling
         if (State.functions[key].sampling) {
-            drawSamples(key, inputX, y1, y2, y3, scaleIn, scaleOut, scaleH, color, compColor);
+            drawSamples(key, inputX, y1, y2, y3, scaleIn, scaleOut, scaleH, color, compColor, State.view.offsetIn, State.view.offsetOut, State.view.offsetComp);
         }
         
         // Traces
         if (State.functions[key].trace) {
-            drawTraces(State.traces[key], y1, y2, y3, scaleIn, scaleOut, scaleH, color, compColor, key);
+            drawTraces(State.traces[key], y1, y2, y3, scaleIn, scaleOut, scaleH, color, compColor, key, State.view.offsetIn, State.view.offsetOut, State.view.offsetComp);
         }
         
-        // Main Arrow
-        const name = State.functions[key].name;
-        const inStr = inputX.toFixed(2);
-        const outStr = isNaN(outX) ? "NaN" : outX.toFixed(2);
-        const labelTop = inStr;
-        const labelBottom = `${name}(${inStr}) = ${outStr}`;
+        drawDynagraphPair(inputX, outX, y1, y2, scaleIn, scaleOut, State.view.offsetIn, State.view.offsetOut, color, true, false, null, State.inputs.isShift ? `${key}(x)=${formatVal(outX)}` : formatVal(outX), State.functions.h.enabled, null, 15, State.hoverState.target === key);
         
-        const isCompEnabled = State.functions.h.enabled;
-        const isHovered = (State.hoverState.target === key || State.dragState.target === key);
-        
-        drawDynagraphPair(inputX, outX, y1, y2, scaleIn, scaleOut, color, true, false, labelTop, isCompEnabled ? null : labelBottom, isCompEnabled, color, 15, isHovered);
-        
-        // Composition
-        if (isCompEnabled) {
+        if (State.functions.h.enabled && isNaN(outX) === false) {
             const outH = evalFunc('h', outX);
-            const scaleH = State.options.syncResize ? State.view.scaleInput : State.view.scaleH;
+            const isHovered = false;
             
-            // Update live DOM for h
             const inHEl = document.getElementById(`in-val-h-${key}`);
             const outHEl = document.getElementById(`out-val-h-${key}`);
             if (inHEl) {
                 inHEl.innerText = formatVal(outX);
                 inHEl.style.display = 'block';
-                inHEl.style.color = compColor;
             }
             if (outHEl) {
                 outHEl.innerText = formatVal(outH);
                 outHEl.style.display = 'block';
-                outHEl.style.color = compColor;
             }
             
-            const nameH = State.functions.h.name;
-            const outHStr = isNaN(outH) ? "NaN" : outH.toFixed(2);
+            drawDynagraphPair(outX, outH, y2, y3, scaleOut, scaleH, State.view.offsetOut, State.view.offsetComp, compColor, true, true, null, State.inputs.isShift ? `h(${key})=${formatVal(outH)}` : formatVal(outH), false, null, 15, isHovered, color);
             
-            const compLabel = `${nameH}(${name}(${inStr}))=${nameH}(${outStr})=${outHStr}`;
-            
-            const pxOutH = logicXToPx(outH, scaleH);
-            let yOffset = 15;
-            if (lastCompY !== null) {
-                if (Math.abs(pxOutH - lastCompY.x) < 80) {
-                    yOffset = 30; // push label further down to prevent overlap
-                }
-            }
-            lastCompY = { x: pxOutH };
-            
-            // Connection logic
-            const conn = State.options.compConnection;
-            if (conn === '2_to_3' || conn === 'both') {
-                drawDynagraphPair(outX, outH, y2, y3, scaleOut, scaleH, compColor, true, true, null, compLabel, false, compColor, yOffset, false);
-            }
-            if (conn === '1_to_3' || conn === 'both') {
-                drawDynagraphPair(inputX, outH, y1, y3, scaleIn, scaleH, color, true, true, null, conn === '1_to_3' ? compLabel : null, false, compColor, yOffset, false);
+            // Draw h traces
+            if (State.functions[key].trace && State.functions.h.enabled) {
+                drawTraces(State.traces[`h_${key}`], y2, y3, y3, scaleOut, scaleH, scaleH, compColor, compColor, `h_${key}`, State.view.offsetIn, State.view.offsetOut, State.view.offsetComp, color);
             }
         }
     });
 
     scheduleSave();
+    
+    if (State.options.cartesianMode) {
+        renderCartesian();
+    }
     requestAnimationFrame(render);
 }
 
-function drawAxis(y, label, scale, isHovered = false) {
-    const w = canvas.clientWidth;
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(w, y);
-    ctx.strokeStyle = isHovered ? '#80e535' : '#cfcfcf';
-    ctx.lineWidth = isHovered ? 3 : 2;
-    ctx.stroke();
-    
-    // Ticks
-    const startX = pxToLogicX(0, scale);
-    const endX = pxToLogicX(w, scale);
-    
-    // Dynamic tick spacing for infinite zoom
-    const targetTickCount = w / 80; // roughly one tick every 80 pixels
-    const logicWidth = endX - startX;
+function renderCartesian() {
+    // Cartesian implementation placeholder
+}
+
+function calculateStep(logicWidth, pixelWidth) {
+    const targetTickCount = pixelWidth / 80;
     const rawStep = logicWidth / targetTickCount;
     const magnitude = Math.pow(10, Math.floor(Math.log10(rawStep || 1)));
     const normalized = rawStep / magnitude;
@@ -1058,8 +1161,28 @@ function drawAxis(y, label, scale, isHovered = false) {
     else if (normalized < 7.5) step = 5 * magnitude;
     else step = 10 * magnitude;
     
-    // Safety check to prevent infinite loops
     if (step <= 0 || !isFinite(step)) step = 1;
+    return step;
+}
+
+function drawAxis(y, label, scale, isHovered = false, offset = 0, isScrolled = false) {
+    const w = canvas.clientWidth;
+    
+    // Line
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(w, y);
+    ctx.strokeStyle = isScrolled ? '#aaaaaa' : (isHovered ? '#80e535' : '#cfcfcf');
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    
+    // Ticks
+    const startX = pxToLogicX(0, scale, offset);
+    const endX = pxToLogicX(w, scale, offset);
+    
+    // Dynamic tick spacing for infinite zoom
+    const logicWidth = endX - startX;
+    let step = calculateStep(logicWidth, w);
     
     const startTick = Math.floor(startX / step) * step;
     
@@ -1068,11 +1191,12 @@ function drawAxis(y, label, scale, isHovered = false) {
     ctx.font = '10px "Space Mono"';
     ctx.fillStyle = '#888';
     
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = isHovered ? '#80e535' : '#cfcfcf';
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = isScrolled ? '#aaaaaa' : (isHovered ? '#80e535' : '#cfcfcf');
     
     for (let x = startTick; x <= endX; x += step) {
-        const px = logicXToPx(x, scale);
+        const px = logicXToPx(x, scale, offset);
+        
         ctx.beginPath();
         ctx.moveTo(px, y - 5);
         ctx.lineTo(px, y + 5);
@@ -1094,34 +1218,52 @@ function drawAxis(y, label, scale, isHovered = false) {
     ctx.fillText(label, 10, y - 5);
 }
 
-function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, color, isMain, isComp = false, labelTop = null, labelBottom = null, isIntermediate = false, labelColor = null, labelOffset = 15, isHovered = false) {
-    const pxIn = logicXToPx(logicIn, scaleIn);
+function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, offsetIn, offsetOut, color, isMain, isComp = false, labelTop = null, labelBottom = null, isIntermediate = false, labelColor = null, labelOffset = 15, isHovered = false, parentColor = null) {
+    const pxIn = logicXToPx(logicIn, scaleIn, offsetIn);
+    const pxOut = logicXToPx(logicOut, scaleOut, offsetOut);
+    const radius = isMain ? 6 : 3;
     
     const isOut = isNaN(logicOut);
-    const radius = isMain ? (isHovered ? 10 : 6) : 3;
     
     if (isOut) {
-        // Out of domain - draw cross at input
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 2;
-        const s = 6;
-        ctx.beginPath();
-        ctx.moveTo(pxIn - s, y1 - s); ctx.lineTo(pxIn + s, y1 + s);
-        ctx.moveTo(pxIn + s, y1 - s); ctx.lineTo(pxIn - s, y1 + s);
-        ctx.stroke();
+        if (isComp && parentColor) {
+            const r = isMain ? 6 : 3;
+            ctx.beginPath();
+            ctx.arc(pxIn, y1, r, 0, Math.PI * 2);
+            ctx.globalAlpha = 1.0;
+            ctx.fillStyle = '#fff';
+            ctx.fill();
+            ctx.globalAlpha = isMain ? 1.0 : 0.4;
+            ctx.strokeStyle = parentColor;
+            ctx.lineWidth = isMain ? 2 : 1;
+            ctx.stroke();
+            
+            ctx.strokeStyle = color;
+            ctx.lineWidth = isMain ? 1.5 : 1;
+            const s = isMain ? 3 : 1.5;
+            ctx.beginPath();
+            ctx.moveTo(pxIn - s, y1 - s); ctx.lineTo(pxIn + s, y1 + s);
+            ctx.moveTo(pxIn + s, y1 - s); ctx.lineTo(pxIn - s, y1 + s);
+            ctx.stroke();
+        } else {
+            // Out of domain - draw cross at input
+            ctx.strokeStyle = color;
+            ctx.lineWidth = isMain ? 2 : 1;
+            const s = isMain ? 6 : 3;
+            ctx.beginPath();
+            ctx.moveTo(pxIn - s, y1 - s); ctx.lineTo(pxIn + s, y1 + s);
+            ctx.moveTo(pxIn + s, y1 - s); ctx.lineTo(pxIn - s, y1 + s);
+            ctx.stroke();
+        }
+        ctx.globalAlpha = 1.0;
         return; // don't draw arrow or output
     }
-    
-    const pxOut = logicXToPx(logicOut, scaleOut);
     
     // Draw Arrow/Line BEFORE output point so points can cover the line if needed
     ctx.strokeStyle = color;
     ctx.fillStyle = color;
     ctx.lineWidth = isMain ? 2 : 1;
     ctx.globalAlpha = isMain ? 1.0 : 0.4;
-    if(isComp) {
-        ctx.setLineDash([5, 5]);
-    }
     
     if (isMain) {
         // Connect from center to center
@@ -1151,9 +1293,16 @@ function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, color, 
         ctx.stroke();
     }
     
-    ctx.setLineDash([]);
-    ctx.globalAlpha = 1.0;
-    
+    // Draw Input point outline
+    if (isMain) {
+        ctx.fillStyle = color;
+        ctx.globalAlpha = isHovered ? 0.3 : 0.1;
+        ctx.beginPath();
+        ctx.arc(pxIn, y1, 15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1.0;
+    }
+
     // Draw Input point
     ctx.fillStyle = color;
     ctx.beginPath();
@@ -1172,12 +1321,9 @@ function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, color, 
 
     // Output point
     if (isIntermediate) {
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 2;
+        ctx.fillStyle = color;
         ctx.beginPath();
         ctx.arc(pxOut, y2, isMain ? 6 : 3, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.fillStyle = '#fff'; // outline fill
         ctx.fill();
     } else {
         ctx.fillStyle = color;
@@ -1193,53 +1339,371 @@ function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, color, 
     }
 }
 
-// Removed drawArrow since logic is inline
 
-function drawSamples(key, currentX, y1, y2, y3, scaleIn, scaleOut, scaleH, color, compColor) {
-    const w = canvas.clientWidth;
-    const logicLeft = pxToLogicX(0, scaleIn);
-    const logicRight = pxToLogicX(w, scaleIn);
-    
+function drawSamples(key, currentX, y1, y2, y3, scaleIn, scaleOut, scaleH, color, compColor, offsetIn, offsetOut, offsetComp) {
     const density = State.options.samplingDensity;
-    const step = Math.max((logicRight - logicLeft) / density, 0.001);
+    const pixelsPerSample = 100 / density;
+    const w = canvas.clientWidth;
+    const logicLeft = pxToLogicX(0, scaleIn, offsetIn);
+    const logicRight = pxToLogicX(w, scaleIn, offsetIn);
+    
+    const step = Math.max(pixelsPerSample / scaleIn, 0.001);
+    const startLogic = Math.floor(logicLeft / step) * step;
     const isCompEnabled = State.functions.h.enabled;
     const conn = State.options.compConnection;
     
-    for (let x = logicLeft; x <= logicRight; x += step) {
+    ctx.globalAlpha = 0.3;
+    
+    for (let x = startLogic; x <= logicRight; x += step) {
         if (Math.abs(x - currentX) < 0.001) continue;
-        const y = evalFunc(key, x);
-        drawDynagraphPair(x, y, y1, y2, scaleIn, scaleOut, color, false);
         
-        if (isCompEnabled) {
-            const outH = evalFunc('h', y);
+        const out = evalFunc(key, x);
+        
+        drawDynagraphPair(x, out, y1, y2, scaleIn, scaleOut, offsetIn, offsetOut, color, false);
+        
+        // draw h sample if enabled
+        if (isCompEnabled && key !== 'h' && !isNaN(out)) {
+            const hOut = evalFunc('h', out);
             if (conn === '2_to_3' || conn === 'both') {
-                drawDynagraphPair(y, outH, y2, y3, scaleOut, scaleH, compColor, false);
+                drawDynagraphPair(out, hOut, y2, y3, scaleOut, scaleH, offsetOut, offsetComp, compColor, false, true, null, null, false, null, 15, false, color);
             }
             if (conn === '1_to_3' || conn === 'both') {
-                drawDynagraphPair(x, outH, y1, y3, scaleIn, scaleH, color, false);
+                drawDynagraphPair(x, hOut, y1, y3, scaleIn, scaleH, offsetIn, offsetComp, color, false);
             }
         }
     }
+    ctx.globalAlpha = 1.0;
 }
 
-function drawTraces(traceArray, y1, y2, y3, scaleIn, scaleOut, scaleH, color, compColor, key) {
+function drawTraces(traceArray, y1, y2, y3, scaleIn, scaleOut, scaleH, color, compColor, key, offsetIn, offsetOut, offsetComp) {
     if(!traceArray) return;
     const isCompEnabled = State.functions.h.enabled;
     const conn = State.options.compConnection;
     
     traceArray.forEach(pt => {
-        drawDynagraphPair(pt.in, pt.out, y1, y2, scaleIn, scaleOut, color, false);
+        const offIn = key.startsWith('h_') ? offsetOut : offsetIn;
+        const offOut = key.startsWith('h_') ? offsetComp : offsetOut;
         
-        if (isCompEnabled) {
+        drawDynagraphPair(pt.in, pt.out, y1, y2, scaleIn, scaleOut, offIn, offOut, key.startsWith('h_') ? compColor : color, false);
+        
+        if (isCompEnabled && !key.startsWith('h_')) {
             const outH = evalFunc('h', pt.out);
             if (conn === '2_to_3' || conn === 'both') {
-                drawDynagraphPair(pt.out, outH, y2, y3, scaleOut, scaleH, compColor, false);
+                drawDynagraphPair(pt.out, outH, y2, y3, scaleOut, scaleH, offsetOut, offsetComp, compColor, false);
             }
             if (conn === '1_to_3' || conn === 'both') {
-                drawDynagraphPair(pt.in, outH, y1, y3, scaleIn, scaleH, color, false);
+                drawDynagraphPair(pt.in, outH, y1, y3, scaleIn, scaleH, offsetIn, offsetComp, color, false);
             }
         }
     });
+}
+
+const formatVal = (v) => isNaN(v) ? "NaN" : v.toFixed(2);
+
+function renderCartesian() {
+    const fgCanvas = document.getElementById('cartesian-canvas-fg');
+    const hCanvas = document.getElementById('cartesian-canvas-h');
+    if (!fgCanvas || !hCanvas) return;
+    
+    const fgCtx = fgCanvas.getContext('2d');
+    const hCtx = hCanvas.getContext('2d');
+    
+    const wFg = fgCanvas.clientWidth;
+    const hFg = fgCanvas.clientHeight;
+    const wH = hCanvas.clientWidth;
+    const hH = hCanvas.clientHeight;
+    
+    fgCtx.clearRect(0, 0, wFg, hFg);
+    hCtx.clearRect(0, 0, wH, hH);
+    
+    const dynaW = canvas.clientWidth;
+    
+    const minLogicX_fg = pxToLogicX(0, State.view.scaleInput, State.view.offsetIn);
+    const maxLogicX_fg = pxToLogicX(dynaW, State.view.scaleInput, State.view.offsetIn);
+    const minLogicY_fg = pxToLogicX(0, State.view.scaleF, State.view.offsetOut);
+    const maxLogicY_fg = pxToLogicX(dynaW, State.view.scaleF, State.view.offsetOut);
+    
+    const minLogicX_h = pxToLogicX(0, State.view.scaleF, State.view.offsetOut);
+    const maxLogicX_h = pxToLogicX(dynaW, State.view.scaleF, State.view.offsetOut);
+    const minLogicY_h = pxToLogicX(0, State.view.scaleH, State.view.offsetComp);
+    const maxLogicY_h = pxToLogicX(dynaW, State.view.scaleH, State.view.offsetComp);
+    
+    const logicToPxX = (logicX, minL, maxL, w) => ((logicX - minL) / (maxL - minL)) * w;
+    const logicToPxY = (logicY, minL, maxL, h) => h - ((logicY - minL) / (maxL - minL)) * h;
+    
+    const drawCartesianAxes = (ctx, minX, maxX, minY, maxY, cw, ch, scaleX, scaleY) => {
+        const y0 = logicToPxY(0, minY, maxY, ch);
+        const x0 = logicToPxX(0, minX, maxX, cw);
+        
+        // Grid
+        const stepX = calculateStep(maxX - minX, cw);
+        const startTickX = Math.floor(minX / stepX) * stepX;
+        const stepY = calculateStep(maxY - minY, ch);
+        const startTickY = Math.floor(minY / stepY) * stepY;
+        
+        ctx.beginPath();
+        ctx.strokeStyle = 'rgba(0,0,0,0.05)';
+        ctx.lineWidth = 1;
+        for (let x = startTickX; x <= maxX; x += stepX) {
+            const px = logicToPxX(x, minX, maxX, cw);
+            ctx.moveTo(px, 0); ctx.lineTo(px, ch);
+        }
+        for (let y = startTickY; y <= maxY; y += stepY) {
+            const py = logicToPxY(y, minY, maxY, ch);
+            ctx.moveTo(0, py); ctx.lineTo(cw, py);
+        }
+        ctx.stroke();
+
+        // Main Axes
+        ctx.strokeStyle = '#cfcfcf';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        if (0 >= minY && 0 <= maxY) {
+            ctx.moveTo(0, y0); ctx.lineTo(cw, y0);
+        }
+        if (0 >= minX && 0 <= maxX) {
+            ctx.moveTo(x0, 0); ctx.lineTo(x0, ch);
+        }
+        ctx.stroke();
+        
+        // Ticks and numbers
+        const clamp = (v, max) => Math.max(0, Math.min(max, v));
+        const y0_c = clamp(y0, ch);
+        const x0_c = clamp(x0, cw);
+        
+        ctx.font = '10px "Space Mono"';
+        
+        ctx.beginPath();
+        ctx.strokeStyle = '#cfcfcf';
+        ctx.lineWidth = 1;
+        for (let x = startTickX; x <= maxX; x += stepX) {
+            if (Math.abs(x) < 1e-9) continue;
+            const px = logicToPxX(x, minX, maxX, cw);
+            ctx.moveTo(px, y0_c - 4); ctx.lineTo(px, y0_c + 4);
+            
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'top';
+            const str = formatVal(x);
+            ctx.stroke();
+            ctx.lineWidth = 3; ctx.strokeStyle = 'white'; ctx.strokeText(str, px, y0_c + 6);
+            ctx.fillStyle = '#888'; ctx.fillText(str, px, y0_c + 6);
+            ctx.beginPath(); ctx.strokeStyle = '#cfcfcf'; ctx.lineWidth = 1;
+        }
+        
+        for (let y = startTickY; y <= maxY; y += stepY) {
+            if (Math.abs(y) < 1e-9) continue;
+            const py = logicToPxY(y, minY, maxY, ch);
+            ctx.moveTo(x0_c - 4, py); ctx.lineTo(x0_c + 4, py);
+            
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'middle';
+            const str = formatVal(y);
+            ctx.stroke();
+            ctx.lineWidth = 3; ctx.strokeStyle = 'white'; ctx.strokeText(str, x0_c - 6, py);
+            ctx.fillStyle = '#888'; ctx.fillText(str, x0_c - 6, py);
+            ctx.beginPath(); ctx.strokeStyle = '#cfcfcf'; ctx.lineWidth = 1;
+        }
+        ctx.stroke();
+    };
+    
+    drawCartesianAxes(fgCtx, minLogicX_fg, maxLogicX_fg, minLogicY_fg, maxLogicY_fg, wFg, hFg, State.view.scaleInput, State.view.scaleF);
+    if (State.functions.h.enabled) {
+        drawCartesianAxes(hCtx, minLogicX_h, maxLogicX_h, minLogicY_h, maxLogicY_h, wH, hH, State.view.scaleF, State.view.scaleH);
+    }
+    
+    const drawArrowHead = (ctx, x, y, dx, dy, size = 6) => {
+        const angle = Math.atan2(dy, dx);
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - size * Math.cos(angle - Math.PI/6), y - size * Math.sin(angle - Math.PI/6));
+        ctx.lineTo(x - size * Math.cos(angle + Math.PI/6), y - size * Math.sin(angle + Math.PI/6));
+        ctx.closePath();
+    };
+    
+    const drawCartesianPoint = (ctx, logicX, logicY, minX, maxX, minY, maxY, cw, ch, color, isDashed = false) => {
+        if (isNaN(logicX)) return;
+        const px = logicToPxX(logicX, minX, maxX, cw);
+        
+        const y0 = logicToPxY(0, minY, maxY, ch);
+        const x0 = logicToPxX(0, minX, maxX, cw);
+        
+        const clamp = (v, max) => Math.max(0, Math.min(max, v));
+        const y0_c = clamp(y0, ch);
+        const x0_c = clamp(x0, cw);
+        
+        if (isNaN(logicY)) {
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(px - 4, y0_c - 4); ctx.lineTo(px + 4, y0_c + 4);
+            ctx.moveTo(px - 4, y0_c + 4); ctx.lineTo(px + 4, y0_c - 4);
+            ctx.stroke();
+            
+            ctx.font = '10px "Space Mono"';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'bottom';
+            ctx.fillStyle = color;
+            ctx.fillText(formatVal(logicX), px, y0_c - 8);
+            return;
+        }
+        
+        const py = logicToPxY(logicY, minY, maxY, ch);
+        
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.5;
+        if (isDashed) ctx.setLineDash([4, 4]);
+        
+        ctx.beginPath();
+        ctx.moveTo(px, y0_c);
+        ctx.lineTo(px, py);
+        ctx.lineTo(x0_c, py);
+        ctx.stroke();
+        
+        ctx.setLineDash([]);
+        
+        // Output arrow head (solid) pointing towards Y-axis
+        if (Math.abs(x0_c - px) > 10) {
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            const dirX = Math.sign(x0_c - px);
+            // Tip should be on border of output dot. Dot radius is 3.
+            drawArrowHead(ctx, x0_c - dirX * 3, py, dirX, 0);
+            ctx.fill();
+        }
+        
+        ctx.beginPath();
+        ctx.arc(x0_c, py, 3, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+        
+        ctx.beginPath();
+        ctx.arc(px, y0_c, 3, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+        
+        // Text labels dynamically offset
+        ctx.font = '10px "Space Mono"';
+        ctx.textAlign = 'center';
+        // Input text on X axis
+        const isUp = py < y0_c;
+        ctx.textBaseline = isUp ? 'top' : 'bottom';
+        const strX = formatVal(logicX);
+        ctx.fillStyle = color;
+        ctx.fillText(strX, px, y0_c + (isUp ? 8 : -8));
+        
+        // Output text on Y axis
+        const isRight = px > x0_c;
+        ctx.textAlign = isRight ? 'right' : 'left';
+        ctx.textBaseline = 'middle';
+        const strY = formatVal(logicY);
+        ctx.fillText(strY, x0_c + (isRight ? -8 : 8), py);
+    };
+
+    const drawCartTraces = (traces, ctx, minX, maxX, minY, maxY, cw, ch, color, isDashed = false) => {
+        if (!traces) return;
+        const clamp = (v, max) => Math.max(0, Math.min(max, v));
+        const y0_c = clamp(logicToPxY(0, minY, maxY, ch), ch);
+        const x0_c = clamp(logicToPxX(0, minX, maxX, cw), cw);
+        
+        traces.forEach(t => {
+            const px = logicToPxX(t.in, minX, maxX, cw);
+            if (!isNaN(t.out)) {
+                const py = logicToPxY(t.out, minY, maxY, ch);
+                
+                ctx.strokeStyle = color;
+                ctx.globalAlpha = 0.05;
+                if (isDashed) ctx.setLineDash([4,4]);
+                ctx.beginPath();
+                ctx.moveTo(px, y0_c); ctx.lineTo(px, py); ctx.lineTo(x0_c, py);
+                ctx.stroke();
+                
+                ctx.setLineDash([]);
+                ctx.fillStyle = color;
+                ctx.globalAlpha = 0.5;
+                ctx.beginPath();
+                ctx.arc(px, py, 1.0, 0, Math.PI*2);
+                ctx.fill();
+            } else {
+                ctx.strokeStyle = color;
+                ctx.globalAlpha = 0.5;
+                ctx.lineWidth = 1;
+                const s = 1.5;
+                ctx.beginPath();
+                ctx.moveTo(px - s, y0_c - s); ctx.lineTo(px + s, y0_c + s);
+                ctx.moveTo(px + s, y0_c - s); ctx.lineTo(px - s, y0_c + s);
+                ctx.stroke();
+            }
+        });
+        ctx.globalAlpha = 1.0;
+    };
+    
+    const drawCartSamples = (key, ctx, minX, maxX, minY, maxY, cw, ch, color, isDashed = false) => {
+        const density = State.options.samplingDensity;
+        const pixelsPerSample = 100 / density;
+        const step = Math.max((maxX - minX) / cw * pixelsPerSample, 0.001);
+        
+        const clamp = (v, max) => Math.max(0, Math.min(max, v));
+        const y0_c = clamp(logicToPxY(0, minY, maxY, ch), ch);
+        const x0_c = clamp(logicToPxX(0, minX, maxX, cw), cw);
+        
+        for (let x = minX; x <= maxX; x += step) {
+            const out = evalFunc(key, x);
+            const px = logicToPxX(x, minX, maxX, cw);
+            if (!isNaN(out)) {
+                const py = logicToPxY(out, minY, maxY, ch);
+                
+                ctx.strokeStyle = color;
+                ctx.globalAlpha = 0.05;
+                if (isDashed) ctx.setLineDash([4,4]);
+                ctx.beginPath();
+                ctx.moveTo(px, y0_c); ctx.lineTo(px, py); ctx.lineTo(x0_c, py);
+                ctx.stroke();
+                
+                ctx.setLineDash([]);
+                ctx.fillStyle = color;
+                ctx.globalAlpha = 0.2;
+                ctx.beginPath();
+                ctx.arc(px, py, 1.0, 0, Math.PI * 2);
+                ctx.fill();
+            } else {
+                ctx.strokeStyle = color;
+                ctx.globalAlpha = 0.2;
+                ctx.lineWidth = 1;
+                const s = 1.5;
+                ctx.beginPath();
+                ctx.moveTo(px - s, y0_c - s); ctx.lineTo(px + s, y0_c + s);
+                ctx.moveTo(px + s, y0_c - s); ctx.lineTo(px - s, y0_c + s);
+                ctx.stroke();
+            }
+        }
+        ctx.globalAlpha = 1.0;
+    };
+    
+    ['g', 'f'].forEach(key => {
+        if (!State.functions[key].enabled) return;
+        const color = State.functions[key].color;
+        const inX = State.inputs[key];
+        const outY = evalFunc(key, inX);
+        
+        if (State.functions[key].sampling) drawCartSamples(key, fgCtx, minLogicX_fg, maxLogicX_fg, minLogicY_fg, maxLogicY_fg, wFg, hFg, color, false);
+        if (State.functions[key].trace) drawCartTraces(State.traces[key], fgCtx, minLogicX_fg, maxLogicX_fg, minLogicY_fg, maxLogicY_fg, wFg, hFg, color, false);
+        
+        drawCartesianPoint(fgCtx, inX, outY, minLogicX_fg, maxLogicX_fg, minLogicY_fg, maxLogicY_fg, wFg, hFg, color, false);
+    });
+    
+    if (State.functions.h.enabled) {
+        const key = State.hoverState.target === 'g' && State.functions.g.enabled ? 'g' : 'f';
+        if (State.functions[key].enabled) {
+            const inX = State.inputs[key];
+            const outY = evalFunc(key, inX);
+            const outH = evalFunc('h', outY);
+            const compColor = shadeColor(State.functions[key].color, 20);
+            
+            if (State.functions.h.sampling) drawCartSamples('h', hCtx, minLogicX_h, maxLogicX_h, minLogicY_h, maxLogicY_h, wH, hH, compColor, true);
+            if (State.functions.h.trace) drawCartTraces(State.traces[`h_${key}`], hCtx, minLogicX_h, maxLogicX_h, minLogicY_h, maxLogicY_h, wH, hH, compColor, true);
+            
+            drawCartesianPoint(hCtx, outY, outH, minLogicX_h, maxLogicX_h, minLogicY_h, maxLogicY_h, wH, hH, compColor, true);
+        }
+    }
 }
 
 window.onload = init;

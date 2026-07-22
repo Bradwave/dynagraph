@@ -23,6 +23,15 @@
         <main class="canvas-wrapper">
             <canvas id="dynagraph-canvas"></canvas>
             
+            <div id="cartesian-container" class="cartesian-container hidden">
+                <div class="cartesian-box" id="cartesian-box-fg">
+                    <canvas id="cartesian-canvas-fg"></canvas>
+                </div>
+                <div class="cartesian-box hidden" id="cartesian-box-h">
+                    <canvas id="cartesian-canvas-h"></canvas>
+                </div>
+            </div>
+            
             <!-- Hints -->
             <div id="hint-overlay" class="hint-overlay">
                 <span class="hint-desktop">Drag points • Shift+Hover/Drag to Resize Axis • Scroll to Pan</span>
@@ -139,9 +148,19 @@
         <div id="settings-menu" class="floating-menu hidden">
             <div class="control-group">
                 <div class="control-label">Sampling Density (<span id="density-display">10</span>)</div>
-                <input type="range" id="sampling-density" min="2" max="50" value="10" step="1">
+                <input type="range" id="sampling-density" min="1" max="30" value="10" step="1">
             </div>
-                            <!-- Axis Spacing slider removed -->
+            <div class="control-group" style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
+                <div class="control-label" style="margin-bottom: 0;">Cartesian Mode</div>
+                <label class="switch" style="margin-top: 0;">
+                    <input type="checkbox" id="cartesian-mode-toggle">
+                    <span class="slider round"></span>
+                </label>
+            </div>
+            <div class="control-group" id="cartesian-size-group">
+                <div class="control-label">Cartesian Size</div>
+                <input type="range" id="cartesian-size" min="100" max="400" value="220" step="1">
+            </div>
             <div class="control-group" id="composition-options" style="display: none;">
                 <div class="control-label">Connection arrows:</div>
                 <select id="comp-connection-type" class="styled-select">
