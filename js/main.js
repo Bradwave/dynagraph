@@ -161,7 +161,14 @@ function updateUIFromState() {
         const box = document.getElementById(`box-${k}`);
         const visIcon = document.getElementById(`vis-icon-${k}`);
         if (box && visIcon) {
+            const hexToRgba = (hex, alpha) => {
+                const r = parseInt(hex.slice(1, 3), 16),
+                      g = parseInt(hex.slice(3, 5), 16),
+                      b = parseInt(hex.slice(5, 7), 16);
+                return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+            };
             box.style.setProperty('--func-color', State.functions[k].color);
+            box.style.setProperty('--func-color-transparent', hexToRgba(State.functions[k].color, 0.15));
             if (k !== 'h') visIcon.style.color = State.functions[k].color;
             else visIcon.style.color = '';
             if (State.functions[k].enabled) {
@@ -237,7 +244,71 @@ function init() {
     requestAnimationFrame(render);
 }
 
+// Mobile Expand Toggles Logic
+function updateMobileLayout() {
+    const getTextWidth = (text, font) => {
+        const canvas = document.createElement('canvas');
+        const context = canvas.getContext('2d');
+        context.font = font;
+        return context.measureText(text).width;
+    };
+
+    document.querySelectorAll('.function-box').forEach(box => {
+        const mathInput = box.querySelector('.math-input');
+        const nameInput = box.querySelector('.name-input');
+        
+        let mathW = 120;
+        if (mathInput) {
+            const style = window.getComputedStyle(mathInput);
+            const font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+            mathW = getTextWidth(mathInput.value || mathInput.placeholder || '', font);
+            mathInput.style.width = `${mathW + 8}px`; // Add small padding buffer
+        }
+
+        let nameW = 14;
+        if (nameInput) {
+            const style = window.getComputedStyle(nameInput);
+            const font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+            nameW = getTextWidth(nameInput.value || nameInput.placeholder || '', font);
+            nameInput.style.width = `${nameW + 4}px`;
+        }
+        
+        const controlsWidth = box.id === 'box-h' ? 56 : 136;
+        
+        // Sum up the required width for everything before the controls:
+        // drag-handle = ~24px
+        // gaps/padding inside func-main-content = ~36px
+        // ' (x) = ' text = ~45px
+        // Total fixed overhead ~105px
+        const fixedOverhead = 105;
+        const totalRequired = mathW + nameW + fixedOverhead + controlsWidth;
+        
+        if (totalRequired > box.clientWidth) {
+            box.classList.add('compact-mode');
+        } else {
+            box.classList.remove('compact-mode');
+            box.classList.remove('expanded');
+        }
+    });
+
+    const baseFuncs = document.querySelector('.base-functions');
+    const compFunc = document.querySelector('.comp-function');
+    if (baseFuncs && compFunc) {
+        // Reset to natural width first
+        baseFuncs.style.width = '';
+        compFunc.style.width = '';
+        
+        // Check if they are stacked vertically (i.e. compFunc wrapped below baseFuncs)
+        if (compFunc.offsetTop > baseFuncs.offsetTop) {
+            const maxW = Math.max(baseFuncs.offsetWidth, compFunc.offsetWidth);
+            baseFuncs.style.width = `${maxW}px`;
+            compFunc.style.width = `${maxW}px`;
+        }
+    }
+}
+
 function resizeCanvas() {
+    updateMobileLayout();
     const parent = canvas.parentElement;
     canvas.width = parent.clientWidth * window.devicePixelRatio;
     canvas.height = parent.clientHeight * window.devicePixelRatio;
@@ -246,13 +317,13 @@ function resizeCanvas() {
     ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
 
     const fgCanvas = document.getElementById('cartesian-canvas-fg');
-    if (fgCanvas && fgCanvas.parentElement) {
+    if (fgCanvas && fgCanvas.parentElement && fgCanvas.parentElement.clientWidth > 0) {
         fgCanvas.width = fgCanvas.parentElement.clientWidth * window.devicePixelRatio;
         fgCanvas.height = fgCanvas.parentElement.clientHeight * window.devicePixelRatio;
         fgCanvas.getContext('2d').scale(window.devicePixelRatio, window.devicePixelRatio);
     }
     const hCanvas = document.getElementById('cartesian-canvas-h');
-    if (hCanvas && hCanvas.parentElement) {
+    if (hCanvas && hCanvas.parentElement && hCanvas.parentElement.clientWidth > 0) {
         hCanvas.width = hCanvas.parentElement.clientWidth * window.devicePixelRatio;
         hCanvas.height = hCanvas.parentElement.clientHeight * window.devicePixelRatio;
         hCanvas.getContext('2d').scale(window.devicePixelRatio, window.devicePixelRatio);
@@ -264,6 +335,62 @@ function initUI() {
     // Settings Menu Toggle
     const settingsBtn = document.getElementById('btn-settings');
     const settingsMenu = document.getElementById('settings-menu');
+    
+    // Fullscreen Toggle
+    const btnFullscreen = document.getElementById('btn-fullscreen');
+    if (btnFullscreen) {
+        btnFullscreen.addEventListener('click', () => {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(err => console.log(err));
+            } else {
+                document.exitFullscreen();
+            }
+        });
+        document.addEventListener('fullscreenchange', () => {
+            const icon = btnFullscreen.querySelector('span');
+            if (document.fullscreenElement) {
+                icon.textContent = 'fullscreen_exit';
+            } else {
+                icon.textContent = 'fullscreen';
+            }
+        });
+    }
+
+    // Mobile Expand Toggles
+    document.querySelectorAll('.math-input').forEach(input => {
+        input.addEventListener('input', updateMobileLayout);
+    });
+    document.querySelectorAll('.name-input').forEach(input => {
+        input.addEventListener('input', updateMobileLayout);
+    });
+
+    document.querySelectorAll('.mobile-expand-toggle').forEach(toggle => {
+        toggle.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const box = e.target.closest('.function-box');
+            if (box && box.classList.contains('compact-mode')) {
+                const isExpanding = !box.classList.contains('expanded');
+                if (isExpanding) {
+                    const controlsWidth = box.id === 'box-h' ? 56 : 136;
+                    box.style.setProperty('--slide-content-x', `-${controlsWidth}px`);
+                    box.style.setProperty('--slide-toggle-x', `-${controlsWidth}px`);
+                }
+
+                document.querySelectorAll('.function-box.expanded').forEach(other => {
+                    if (other !== box) other.classList.remove('expanded');
+                });
+                box.classList.toggle('expanded');
+            }
+        });
+    });
+    document.addEventListener('click', (e) => {
+        if (!e.target.closest('.function-box')) {
+            document.querySelectorAll('.function-box.expanded').forEach(box => {
+                box.classList.remove('expanded');
+            });
+        }
+    });
+
     if (settingsBtn) {
         settingsBtn.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -354,6 +481,8 @@ function initUI() {
                         State.functions[key].color = c;
                         updateUIFromState();
                         palettePopup.classList.add('hidden');
+                        const box = palettePopup.closest('.function-box');
+                        if (box) box.style.overflow = '';
                     });
                     palettePopup.appendChild(dot);
                 });
@@ -361,6 +490,8 @@ function initUI() {
                 document.addEventListener('click', (e) => {
                     if (!palettePopup.contains(e.target) && !visBtn.contains(e.target)) {
                         palettePopup.classList.add('hidden');
+                        const box = palettePopup.closest('.function-box');
+                        if (box) box.style.overflow = '';
                     }
                 });
             }
@@ -375,6 +506,8 @@ function initUI() {
                     pressTimer = setTimeout(() => {
                         isLongPress = true;
                         palettePopup.classList.remove('hidden');
+                        const box = palettePopup.closest('.function-box');
+                        if (box) box.style.overflow = 'visible';
                     }, 400);
                 }
             };
