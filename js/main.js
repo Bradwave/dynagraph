@@ -1090,8 +1090,23 @@ function handleCartesianMove(e) {
                 const otherH = State.cartesianDimensions[otherKey].h;
 
                 let snapped = false;
-                if (Math.abs(newW - otherW) < 15) { newW = otherW; snapped = true; }
-                if (Math.abs(newH - otherH) < 15) { newH = otherH; snapped = true; }
+                const isWChanging = t.includes('left') || t.includes('right') || t.includes('corner');
+                const isHChanging = t.includes('bottom') || t.includes('corner');
+
+                if (isWChanging && Math.abs(newW - otherW) < 15) {
+                    newW = otherW;
+                    snapped = true;
+                    if (t.includes('corner')) {
+                        newH = newW * (State.cartDragState.startH / State.cartDragState.startW);
+                    }
+                }
+                if (isHChanging && Math.abs(newH - otherH) < 15) {
+                    newH = otherH;
+                    snapped = true;
+                    if (t.includes('corner')) {
+                        newW = newH * (State.cartDragState.startW / State.cartDragState.startH);
+                    }
+                }
 
                 const otherBoxId = isFg ? 'cartesian-box-h' : 'cartesian-box-fg';
                 const otherBox = document.getElementById(otherBoxId);
@@ -1114,32 +1129,36 @@ function handleCartesianMove(e) {
 
             if (State.cartDragState.target === 'axis-x') {
                 const ratio = Math.exp(dx * 0.01);
-                const px = State.cartDragState.startX - rect.left;
-                const fx = px / box.clientWidth;
-                const dynaCenterPx = fx * canvas.clientWidth;
                 const w2 = canvas.clientWidth / 2;
+                const startScale = State.cartDragState.startScaleX;
+                const startOffset = State.cartDragState.startOffsetX;
+                
+                const minLogic = (0 - w2 - startOffset) / startScale;
+                const maxLogic = (canvas.clientWidth - w2 - startOffset) / startScale;
+                const anchorLogic = Math.max(minLogic, Math.min(maxLogic, 0));
 
-                let newScale = State.cartDragState.startScaleX * ratio;
+                let newScale = startScale * ratio;
                 if (newScale < 1e-15) newScale = 1e-15;
                 if (newScale > 1e15) newScale = 1e15;
 
-                const logicX = (dynaCenterPx - w2 - State.cartDragState.startOffsetX) / State.cartDragState.startScaleX;
                 State.view[scaleKeyX] = newScale;
-                State.view[offsetKeyX] = dynaCenterPx - w2 - logicX * newScale;
+                State.view[offsetKeyX] = startOffset + anchorLogic * (startScale - newScale);
             } else if (State.cartDragState.target === 'axis-y') {
                 const ratio = Math.exp(-dy * 0.01);
-                const py = State.cartDragState.startY - rect.top;
-                const fy = 1 - (py / box.clientHeight);
-                const dynaCenterPx = fy * canvas.clientWidth;
                 const w2 = canvas.clientWidth / 2;
+                const startScale = State.cartDragState.startScaleY;
+                const startOffset = State.cartDragState.startOffsetY;
+                
+                const minLogic = (0 - w2 - startOffset) / startScale;
+                const maxLogic = (canvas.clientWidth - w2 - startOffset) / startScale;
+                const anchorLogic = Math.max(minLogic, Math.min(maxLogic, 0));
 
-                let newScale = State.cartDragState.startScaleY * ratio;
+                let newScale = startScale * ratio;
                 if (newScale < 1e-15) newScale = 1e-15;
                 if (newScale > 1e15) newScale = 1e15;
 
-                const logicY = (dynaCenterPx - w2 - State.cartDragState.startOffsetY) / State.cartDragState.startScaleY;
                 State.view[scaleKeyY] = newScale;
-                State.view[offsetKeyY] = dynaCenterPx - w2 - logicY * newScale;
+                State.view[offsetKeyY] = startOffset + anchorLogic * (startScale - newScale);
             }
         } else if (State.cartDragState.type === 'pan') {
             const scaleKeyX = isFg ? 'scaleInput' : 'scaleF';
@@ -1473,42 +1492,47 @@ function handlePointerMove(e) {
             if (newScale < 1e-15) newScale = 1e-15;
             if (newScale > 1e15) newScale = 1e15;
 
-            const ratio = newScale / State.dragState.startScale;
             const w2 = canvas.clientWidth / 2;
-            const logicIn = (State.dragState.startX - State.dragState.startOffsetIn - w2) / State.dragState.startScale;
-            const logicOut = (State.dragState.startX - State.dragState.startOffsetOut - w2) / State.dragState.startScale;
-            const logicComp = (State.dragState.startX - State.dragState.startOffsetComp - w2) / State.dragState.startScale;
+            const getAnchorLogic = (startOffset) => {
+                const minLogic = (0 - w2 - startOffset) / State.dragState.startScale;
+                const maxLogic = (canvas.clientWidth - w2 - startOffset) / State.dragState.startScale;
+                return Math.max(minLogic, Math.min(maxLogic, 0));
+            };
+
+            const logicIn = getAnchorLogic(State.dragState.startOffsetIn);
+            const logicOut = getAnchorLogic(State.dragState.startOffsetOut);
+            const logicComp = getAnchorLogic(State.dragState.startOffsetComp);
 
             if (State.dragState.axisTarget === 'all') {
                 State.view.scaleInput = newScale;
                 State.view.scaleF = newScale;
                 State.view.scaleG = newScale;
                 State.view.scaleH = newScale;
-                State.view.offsetIn = State.dragState.startX - w2 - logicIn * newScale;
-                State.view.offsetOut = State.dragState.startX - w2 - logicOut * newScale;
-                State.view.offsetComp = State.dragState.startX - w2 - logicComp * newScale;
+                State.view.offsetIn = State.dragState.startOffsetIn + logicIn * (State.dragState.startScale - newScale);
+                State.view.offsetOut = State.dragState.startOffsetOut + logicOut * (State.dragState.startScale - newScale);
+                State.view.offsetComp = State.dragState.startOffsetComp + logicComp * (State.dragState.startScale - newScale);
             } else if (State.dragState.axisTarget === 'in_out') {
                 State.view.scaleInput = newScale;
                 State.view.scaleF = newScale;
                 State.view.scaleG = newScale;
-                State.view.offsetIn = State.dragState.startX - w2 - logicIn * newScale;
-                State.view.offsetOut = State.dragState.startX - w2 - logicOut * newScale;
+                State.view.offsetIn = State.dragState.startOffsetIn + logicIn * (State.dragState.startScale - newScale);
+                State.view.offsetOut = State.dragState.startOffsetOut + logicOut * (State.dragState.startScale - newScale);
             } else if (State.dragState.axisTarget === 'out_comp') {
                 State.view.scaleF = newScale;
                 State.view.scaleG = newScale;
                 State.view.scaleH = newScale;
-                State.view.offsetOut = State.dragState.startX - w2 - logicOut * newScale;
-                State.view.offsetComp = State.dragState.startX - w2 - logicComp * newScale;
+                State.view.offsetOut = State.dragState.startOffsetOut + logicOut * (State.dragState.startScale - newScale);
+                State.view.offsetComp = State.dragState.startOffsetComp + logicComp * (State.dragState.startScale - newScale);
             } else if (State.dragState.axisTarget === 'output') {
                 State.view.scaleF = newScale;
                 State.view.scaleG = newScale;
-                State.view.offsetOut = State.dragState.startX - w2 - logicOut * newScale;
+                State.view.offsetOut = State.dragState.startOffsetOut + logicOut * (State.dragState.startScale - newScale);
             } else if (State.dragState.axisTarget === 'comp') {
                 State.view.scaleH = newScale;
-                State.view.offsetComp = State.dragState.startX - w2 - logicComp * newScale;
+                State.view.offsetComp = State.dragState.startOffsetComp + logicComp * (State.dragState.startScale - newScale);
             } else {
                 State.view.scaleInput = newScale;
-                State.view.offsetIn = State.dragState.startX - w2 - logicIn * newScale;
+                State.view.offsetIn = State.dragState.startOffsetIn + logicIn * (State.dragState.startScale - newScale);
             }
         }
     }
