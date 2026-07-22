@@ -17,6 +17,7 @@ const State = {
     },
     linkInputs: false,
     options: {
+        darkMode: false,
         sampling: false,
         samplingDensity: 10,
         dist12: 150,
@@ -220,6 +221,10 @@ function init() {
     ctx = canvas.getContext('2d');
 
     loadState();
+    
+    if (State.options.darkMode) {
+        document.body.classList.add('dark-mode');
+    }
 
     resizeCanvas();
     window.addEventListener('resize', resizeCanvas);
@@ -268,6 +273,21 @@ function initUI() {
             if (!settingsMenu.contains(e.target) && !settingsBtn.contains(e.target)) {
                 settingsMenu.classList.add('hidden');
             }
+        });
+    }
+
+    const darkModeToggle = document.getElementById('dark-mode-toggle');
+    if (darkModeToggle) {
+        darkModeToggle.checked = State.options.darkMode;
+        darkModeToggle.addEventListener('change', (e) => {
+            State.options.darkMode = e.target.checked;
+            if (State.options.darkMode) {
+                document.body.classList.add('dark-mode');
+            } else {
+                document.body.classList.remove('dark-mode');
+            }
+            render();
+            scheduleSave();
         });
     }
 
@@ -1139,6 +1159,20 @@ function handleWheel(e) {
 
 // Rendering
 
+const getThemeColor = (colorName) => {
+    const isDark = State.options.darkMode;
+    switch(colorName) {
+        case 'text': return isDark ? '#e0e0e0' : '#333333';
+        case 'bg': return isDark ? '#0f0e15' : '#ffffff';
+        case 'border': return isDark ? '#332f40' : '#e0e0e0';
+        case 'grid': return isDark ? '#454056' : '#b0b0b0';
+        case 'grid-faint': return isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)';
+        case 'outline': return isDark ? '#0f0e15' : 'white';
+        case 'halo': return 'rgba(255, 255, 255, 0.85)';
+        default: return colorName;
+    }
+};
+
 function render() {
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
@@ -1294,10 +1328,10 @@ function render() {
 
         const labelBottom = State.options.fullLabels ? [
             { text: k, color: color },
-            { text: '(', color: '#333' },
+            { text: '(', color: getThemeColor('text') },
             { text: formatVal(inX, State.view.scaleInput), color: color },
-            { text: ')', color: '#333' },
-            { text: ' = ', color: '#333' },
+            { text: ')', color: getThemeColor('text') },
+            { text: ' = ', color: getThemeColor('text') },
             { text: formatVal(outX, State.view.scaleF), color: color }
         ] : formatVal(outX, State.view.scaleF);
 
@@ -1315,17 +1349,17 @@ function render() {
             const compColor = shadeColor(color, 20);
             const labelHBottom = State.options.fullLabels ? [
                 { text: 'h', color: compColor },
-                { text: '(', color: '#333' },
+                { text: '(', color: getThemeColor('text') },
                 { text: k, color: color },
-                { text: '(', color: '#333' },
+                { text: '(', color: getThemeColor('text') },
                 { text: formatVal(inX, State.view.scaleInput), color: color },
-                { text: '))', color: '#333' },
-                { text: ' = ', color: '#333' },
+                { text: '))', color: getThemeColor('text') },
+                { text: ' = ', color: getThemeColor('text') },
                 { text: 'h', color: compColor },
-                { text: '(', color: '#333' },
+                { text: '(', color: getThemeColor('text') },
                 { text: formatVal(outX, State.view.scaleF), color: color },
-                { text: ')', color: '#333' },
-                { text: ' = ', color: '#333' },
+                { text: ')', color: getThemeColor('text') },
+                { text: ' = ', color: getThemeColor('text') },
                 { text: formatVal(outH, State.view.scaleH), color: compColor }
             ] : formatVal(outH, State.view.scaleH);
 
@@ -1465,7 +1499,7 @@ function calculateStep(logicWidth, pixelWidth) {
 function drawAxis(y, label, scale, isHovered = false, offset = 0, isScrolled = false) {
     const w = canvas.clientWidth;
 
-    const axisColor = isScrolled ? '#aaaaaa' : (isHovered ? '#80e535' : '#777777');
+    const axisColor = isScrolled ? '#aaaaaa' : (isHovered ? '#80e535' : (State.options.darkMode ? '#aaaaaa' : '#777777'));
 
     // Line
     ctx.beginPath();
@@ -1488,7 +1522,7 @@ function drawAxis(y, label, scale, isHovered = false, offset = 0, isScrolled = f
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     ctx.font = '10px "Space Mono"';
-    ctx.fillStyle = '#333';
+    ctx.fillStyle = getThemeColor('text');
 
     ctx.lineWidth = 1;
     ctx.strokeStyle = axisColor;
@@ -1545,14 +1579,14 @@ function drawLabelBox(ctx, labelObj, x, y, defaultColor, anchor = 'bottom') {
     ctx.shadowColor = 'rgba(0,0,0,0.1)';
     ctx.shadowBlur = 4;
     ctx.shadowOffsetY = 2;
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = getThemeColor('bg');
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(bx, by, w, h, 4);
     else ctx.rect(bx, by, w, h);
     ctx.fill();
     ctx.restore();
 
-    ctx.strokeStyle = '#e0e0e0';
+    ctx.strokeStyle = getThemeColor('border');
     ctx.lineWidth = 1;
     ctx.stroke();
 
@@ -1598,7 +1632,7 @@ function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, offsetI
             ctx.beginPath();
             ctx.arc(pxIn, y1, r, 0, Math.PI * 2);
             ctx.globalAlpha = baseAlpha;
-            ctx.fillStyle = '#fff';
+            ctx.fillStyle = getThemeColor('bg');
             ctx.fill();
             ctx.globalAlpha = (isMain ? 1.0 : 0.4) * baseAlpha;
             ctx.strokeStyle = parentColor;
@@ -1640,7 +1674,7 @@ function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, offsetI
                 ctx.fill();
 
                 ctx.globalAlpha = 1.0;
-                ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+                ctx.strokeStyle = getThemeColor('halo');
                 ctx.lineWidth = 2;
                 ctx.stroke();
             }
@@ -1709,7 +1743,7 @@ function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, offsetI
         ctx.fill();
 
         ctx.globalAlpha = 1.0;
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.strokeStyle = getThemeColor('halo');
         ctx.lineWidth = 2;
         ctx.stroke();
     }
@@ -1742,7 +1776,7 @@ function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, offsetI
         ctx.fill();
 
         if (isMain) {
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+            ctx.strokeStyle = getThemeColor('halo');
             ctx.lineWidth = 3;
             ctx.beginPath();
             ctx.arc(pxOut, y2, radius + 1, 0, Math.PI * 2);
@@ -1914,7 +1948,7 @@ function renderCartesian() {
         const startTickY = Math.floor(minY / stepY) * stepY;
 
         ctx.beginPath();
-        ctx.strokeStyle = 'rgba(0,0,0,0.05)';
+        ctx.strokeStyle = getThemeColor('grid-faint');
         ctx.lineWidth = 1;
         for (let x = startTickX; x <= maxX; x += stepX) {
             const px = logicToPxX(x, minX, maxX, cw);
@@ -1927,7 +1961,7 @@ function renderCartesian() {
         ctx.stroke();
 
         // Main Axes
-        ctx.strokeStyle = '#b0b0b0';
+        ctx.strokeStyle = getThemeColor('grid');
         ctx.lineWidth = 2;
         ctx.beginPath();
         if (0 >= minY && 0 <= maxY) {
@@ -1946,7 +1980,7 @@ function renderCartesian() {
         ctx.font = '10px "Space Mono"';
 
         ctx.beginPath();
-        ctx.strokeStyle = '#b0b0b0';
+        ctx.strokeStyle = getThemeColor('grid');
         ctx.lineWidth = 1;
         for (let x = startTickX; x <= maxX; x += stepX) {
             if (Math.abs(x) < 1e-9) continue;
@@ -1958,16 +1992,16 @@ function renderCartesian() {
                 ctx.textBaseline = 'bottom';
                 const str = formatVal(x, scaleX);
                 ctx.stroke();
-                ctx.lineWidth = 3; ctx.strokeStyle = 'white'; ctx.strokeText(str, px, y0_c - 6);
-                ctx.fillStyle = '#333'; ctx.fillText(str, px, y0_c - 6);
+                ctx.lineWidth = 3; ctx.strokeStyle = getThemeColor('outline'); ctx.strokeText(str, px, y0_c - 6);
+                ctx.fillStyle = getThemeColor('text'); ctx.fillText(str, px, y0_c - 6);
             } else {
                 ctx.textBaseline = 'top';
                 const str = formatVal(x, scaleX);
                 ctx.stroke();
-                ctx.lineWidth = 3; ctx.strokeStyle = 'white'; ctx.strokeText(str, px, y0_c + 6);
-                ctx.fillStyle = '#333'; ctx.fillText(str, px, y0_c + 6);
+                ctx.lineWidth = 3; ctx.strokeStyle = getThemeColor('outline'); ctx.strokeText(str, px, y0_c + 6);
+                ctx.fillStyle = getThemeColor('text'); ctx.fillText(str, px, y0_c + 6);
             }
-            ctx.beginPath(); ctx.strokeStyle = '#b0b0b0'; ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.strokeStyle = getThemeColor('grid'); ctx.lineWidth = 1;
         }
 
         for (let y = startTickY; y <= maxY; y += stepY) {
@@ -1980,16 +2014,16 @@ function renderCartesian() {
                 ctx.textAlign = 'left';
                 const str = formatVal(y, scaleY);
                 ctx.stroke();
-                ctx.lineWidth = 3; ctx.strokeStyle = 'white'; ctx.strokeText(str, x0_c + 6, py);
-                ctx.fillStyle = '#333'; ctx.fillText(str, x0_c + 6, py);
+                ctx.lineWidth = 3; ctx.strokeStyle = getThemeColor('outline'); ctx.strokeText(str, x0_c + 6, py);
+                ctx.fillStyle = getThemeColor('text'); ctx.fillText(str, x0_c + 6, py);
             } else {
                 ctx.textAlign = 'right';
                 const str = formatVal(y, scaleY);
                 ctx.stroke();
-                ctx.lineWidth = 3; ctx.strokeStyle = 'white'; ctx.strokeText(str, x0_c - 6, py);
-                ctx.fillStyle = '#333'; ctx.fillText(str, x0_c - 6, py);
+                ctx.lineWidth = 3; ctx.strokeStyle = getThemeColor('outline'); ctx.strokeText(str, x0_c - 6, py);
+                ctx.fillStyle = getThemeColor('text'); ctx.fillText(str, x0_c - 6, py);
             }
-            ctx.beginPath(); ctx.strokeStyle = '#b0b0b0'; ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.strokeStyle = getThemeColor('grid'); ctx.lineWidth = 1;
         }
         ctx.stroke();
     };
@@ -2078,7 +2112,7 @@ function renderCartesian() {
             if (isComp) {
                 ctx.beginPath();
                 ctx.arc(px, y0_c, 3.5, 0, Math.PI * 2);
-                ctx.fillStyle = '#fff';
+                ctx.fillStyle = getThemeColor('bg');
                 ctx.fill();
                 ctx.stroke();
             }
@@ -2109,7 +2143,7 @@ function renderCartesian() {
                     ctx.textAlign = 'center';
                     ctx.textBaseline = 'bottom';
 
-                    ctx.strokeStyle = '#fff';
+                    ctx.strokeStyle = getThemeColor('outline');
                     ctx.lineWidth = 3;
                     ctx.strokeText(strX, px, y0_c - 10);
                     ctx.fillStyle = labelColor || color;
@@ -2128,7 +2162,7 @@ function renderCartesian() {
                 ctx.textAlign = 'center';
                 ctx.textBaseline = isUp ? 'top' : 'bottom';
 
-                ctx.strokeStyle = '#fff';
+                ctx.strokeStyle = getThemeColor('outline');
                 ctx.lineWidth = 3;
                 ctx.strokeText(strX, px, y0_c + (isUp ? 10 : -10));
                 ctx.fillStyle = labelColor || color;
