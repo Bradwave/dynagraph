@@ -612,6 +612,9 @@ hr {
     position: relative;
     pointer-events: none;
 }
+.cartesian-box.hidden {
+    display: none;
+}
 
 .cartesian-box canvas {
     width: 100%;

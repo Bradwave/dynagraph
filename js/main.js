@@ -17,7 +17,7 @@ const State = {
     },
     linkInputs: false,
     options: {
-        darkMode: false,
+        darkMode: window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches,
         sampling: false,
         samplingDensity: 10,
         dist12: 150,
@@ -1442,10 +1442,12 @@ function render() {
             if (inHEl) {
                 inHEl.innerText = formatVal(outX, State.view.scaleF);
                 inHEl.style.display = 'block';
+                inHEl.style.color = color;
             }
             if (outHEl) {
                 outHEl.innerText = formatVal(outH, State.view.scaleH);
                 outHEl.style.display = 'block';
+                outHEl.style.color = compColor;
             }
 
             let labelHBottomAnchor = 'top';
