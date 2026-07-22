@@ -20,11 +20,16 @@ const State = {
         darkMode: window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches,
         sampling: false,
         samplingDensity: 10,
+        dragPanActive: false,
         dist12: 150,
         dist23: 150,
         compConnection: '2_to_3', // '2_to_3', '1_to_3', 'both'
         cartesianMode: false,
         fullLabels: true
+    },
+    cartesianDimensions: {
+        fg: { w: 220, h: 220 },
+        h: { w: 220, h: 220 }
     },
     view: {
         scaleInput: 40,
@@ -60,6 +65,12 @@ const State = {
         target: null,
         axisTarget: null,
         spacingTarget: null
+    },
+    cartDragState: {
+        active: false,
+        hover: null, // the result of getCartesianHoverTarget
+        startX: 0, startY: 0, startW: 0, startH: 0,
+        startScaleX: 0, startScaleY: 0
     },
     pinchState: {
         active: false,
@@ -127,6 +138,7 @@ function scheduleSave() {
 function saveState() {
     const s = {
         options: State.options, view: State.view, inputs: State.inputs, linkInputs: State.linkInputs,
+        cartesianDimensions: State.cartesianDimensions,
         functions: {
             f: { enabled: State.functions.f.enabled, expr: State.functions.f.expr, color: State.functions.f.color, name: State.functions.f.name, trace: State.functions.f.trace, sampling: State.functions.f.sampling },
             g: { enabled: State.functions.g.enabled, expr: State.functions.g.expr, color: State.functions.g.color, name: State.functions.g.name, trace: State.functions.g.trace, sampling: State.functions.g.sampling },
@@ -144,6 +156,10 @@ function loadState() {
             Object.assign(State.options, parsed.options);
             Object.assign(State.view, parsed.view);
             Object.assign(State.inputs, parsed.inputs);
+            if (parsed.cartesianDimensions) {
+                State.cartesianDimensions.fg = { ...parsed.cartesianDimensions.fg };
+                State.cartesianDimensions.h = { ...parsed.cartesianDimensions.h };
+            }
             State.linkInputs = parsed.linkInputs;
             ['f', 'g', 'h'].forEach(k => {
                 if (parsed.functions[k]) Object.assign(State.functions[k], parsed.functions[k]);
@@ -163,8 +179,8 @@ function updateUIFromState() {
         if (box && visIcon) {
             const hexToRgba = (hex, alpha) => {
                 const r = parseInt(hex.slice(1, 3), 16),
-                      g = parseInt(hex.slice(3, 5), 16),
-                      b = parseInt(hex.slice(5, 7), 16);
+                    g = parseInt(hex.slice(3, 5), 16),
+                    b = parseInt(hex.slice(5, 7), 16);
                 return `rgba(${r}, ${g}, ${b}, ${alpha})`;
             };
             box.style.setProperty('--func-color', State.functions[k].color);
@@ -212,6 +228,12 @@ function updateUIFromState() {
         else syncBtn.classList.remove('active');
     }
 
+    const dragPanBtn = document.getElementById('btn-drag-pan');
+    if (dragPanBtn) {
+        if (State.options.dragPanActive) dragPanBtn.classList.add('active');
+        else dragPanBtn.classList.remove('active');
+    }
+
     const cartToggle = document.getElementById('cartesian-mode-toggle');
     if (cartToggle) {
         cartToggle.checked = State.options.cartesianMode;
@@ -220,6 +242,27 @@ function updateUIFromState() {
     document.getElementById('composition-options').style.display = State.functions.h.enabled ? 'flex' : 'none';
     document.getElementById('comp-connection-type').value = State.options.compConnection;
     document.getElementById('sampling-density').value = State.options.samplingDensity;
+
+    applyCartesianDimensions();
+}
+
+function applyCartesianDimensions() {
+    const boxFg = document.getElementById('cartesian-box-fg');
+    const boxH = document.getElementById('cartesian-box-h');
+    if (boxFg) {
+        boxFg.style.setProperty('--cart-w', State.cartesianDimensions.fg.w + 'px');
+        boxFg.style.setProperty('--cart-h', State.cartesianDimensions.fg.h + 'px');
+    }
+    if (boxH) {
+        boxH.style.setProperty('--cart-w', State.cartesianDimensions.h.w + 'px');
+        boxH.style.setProperty('--cart-h', State.cartesianDimensions.h.h + 'px');
+    }
+
+    const resetCartBtn = document.getElementById('btn-reset-cart-size');
+    if (resetCartBtn) {
+        resetCartBtn.style.display = State.cartesianDimensions.isCustom ? 'inline-flex' : 'none';
+    }
+    resizeCanvas();
 }
 
 // Initialization
@@ -228,7 +271,7 @@ function init() {
     ctx = canvas.getContext('2d');
 
     loadState();
-    
+
     if (State.options.darkMode) {
         document.body.classList.add('dark-mode');
     }
@@ -256,7 +299,7 @@ function updateMobileLayout() {
     document.querySelectorAll('.function-box').forEach(box => {
         const mathInput = box.querySelector('.math-input');
         const nameInput = box.querySelector('.name-input');
-        
+
         let mathW = 120;
         if (mathInput) {
             const style = window.getComputedStyle(mathInput);
@@ -272,9 +315,9 @@ function updateMobileLayout() {
             nameW = getTextWidth(nameInput.value || nameInput.placeholder || '', font);
             nameInput.style.width = `${nameW + 4}px`;
         }
-        
+
         const controlsWidth = box.id === 'box-h' ? 56 : 136;
-        
+
         // Sum up the required width for everything before the controls:
         // drag-handle = ~24px
         // gaps/padding inside func-main-content = ~36px
@@ -282,7 +325,7 @@ function updateMobileLayout() {
         // Total fixed overhead ~105px
         const fixedOverhead = 105;
         const totalRequired = mathW + nameW + fixedOverhead + controlsWidth;
-        
+
         if (totalRequired > box.clientWidth) {
             box.classList.add('compact-mode');
         } else {
@@ -297,7 +340,7 @@ function updateMobileLayout() {
         // Reset to natural width first
         baseFuncs.style.width = '';
         compFunc.style.width = '';
-        
+
         // Check if they are stacked vertically (i.e. compFunc wrapped below baseFuncs)
         if (compFunc.offsetTop > baseFuncs.offsetTop) {
             const maxW = Math.max(baseFuncs.offsetWidth, compFunc.offsetWidth);
@@ -335,9 +378,20 @@ function initUI() {
     // Settings Menu Toggle
     const settingsBtn = document.getElementById('btn-settings');
     const settingsMenu = document.getElementById('settings-menu');
-    
+
     // Fullscreen Toggle
     const btnFullscreen = document.getElementById('btn-fullscreen');
+    const btnDragPan = document.getElementById('btn-drag-pan');
+
+    if (btnDragPan) {
+        btnDragPan.addEventListener('click', () => {
+            State.options.dragPanActive = !State.options.dragPanActive;
+            if (State.options.dragPanActive) btnDragPan.classList.add('active');
+            else btnDragPan.classList.remove('active');
+            saveState();
+        });
+    }
+
     if (btnFullscreen) {
         btnFullscreen.addEventListener('click', () => {
             if (!document.fullscreenElement) {
@@ -612,13 +666,79 @@ function initUI() {
         if (!State.options.cartesianMode) sizeGroup.classList.add('disabled');
     }
     const sizeSlider = document.getElementById('cartesian-size');
+    const resetCartBtn = document.getElementById('btn-reset-cart-size');
+    let lastCartesianSliderValue = sizeSlider ? parseInt(sizeSlider.value) : 220;
+
     if (sizeSlider) {
         sizeSlider.addEventListener('input', (e) => {
-            if (cartContainer) {
-                cartContainer.style.setProperty('--cartesian-custom-size', e.target.value + 'px');
-                resizeCanvas();
-            }
+            const current = parseInt(e.target.value);
+            const ratio = current / lastCartesianSliderValue;
+            State.cartesianDimensions.fg.w *= ratio;
+            State.cartesianDimensions.fg.h *= ratio;
+            State.cartesianDimensions.h.w *= ratio;
+            State.cartesianDimensions.h.h *= ratio;
+            lastCartesianSliderValue = current;
+            applyCartesianDimensions();
         });
+    }
+
+    if (resetCartBtn) {
+        resetCartBtn.addEventListener('click', () => {
+            State.cartesianDimensions.isCustom = false;
+            State.cartesianDimensions.fg = { w: 220, h: 220 };
+            State.cartesianDimensions.h = { w: 220, h: 220 };
+            if (sizeSlider) {
+                sizeSlider.value = 220;
+                lastCartesianSliderValue = 220;
+            }
+            applyCartesianDimensions();
+        });
+    }
+
+    if (cartContainer) {
+        cartContainer.addEventListener('wheel', (e) => {
+            if (!State.options.cartesianMode || !e.target.closest('.cartesian-box')) return;
+            e.preventDefault();
+            e.stopPropagation();
+
+            const box = e.target.closest('.cartesian-box');
+            const isFg = box.id === 'cartesian-box-fg';
+
+            const zoomSpeed = 0.002;
+            const zoomRatio = Math.exp(-e.deltaY * zoomSpeed);
+
+            const rect = box.getBoundingClientRect();
+            const px = e.clientX - rect.left;
+            const py = e.clientY - rect.top;
+
+            const fx = px / box.clientWidth;
+            const fy = 1 - (py / box.clientHeight);
+
+            const dynaW = canvas.clientWidth;
+            const dynaCenterPx_X = fx * dynaW;
+            const dynaCenterPx_Y = fy * dynaW;
+
+            const scaleKeyX = isFg ? 'scaleInput' : 'scaleF';
+            const offsetKeyX = isFg ? 'offsetIn' : 'offsetOut';
+            const scaleKeyY = isFg ? 'scaleF' : 'scaleH';
+            const offsetKeyY = isFg ? 'offsetOut' : 'offsetComp';
+
+            let newScaleX = State.view[scaleKeyX] * zoomRatio;
+            let newScaleY = State.view[scaleKeyY] * zoomRatio;
+            if (newScaleX < 1e-15) newScaleX = 1e-15;
+            if (newScaleX > 1e15) newScaleX = 1e15;
+            if (newScaleY < 1e-15) newScaleY = 1e-15;
+            if (newScaleY > 1e15) newScaleY = 1e15;
+
+            const w2 = dynaW / 2;
+            const logicX = (dynaCenterPx_X - w2 - State.view[offsetKeyX]) / State.view[scaleKeyX];
+            State.view[scaleKeyX] = newScaleX;
+            State.view[offsetKeyX] = dynaCenterPx_X - w2 - logicX * newScaleX;
+
+            const logicY = (dynaCenterPx_Y - w2 - State.view[offsetKeyY]) / State.view[scaleKeyY];
+            State.view[scaleKeyY] = newScaleY;
+            State.view[offsetKeyY] = dynaCenterPx_Y - w2 - logicY * newScaleY;
+        }, { passive: false });
     }
 
     // Reset View
@@ -732,6 +852,16 @@ function setupCanvasInteractions() {
     window.addEventListener('mousemove', handlePointerMove);
     window.addEventListener('mouseup', handlePointerUp);
 
+    const cartContainer = document.getElementById('cartesian-container');
+    if (cartContainer) {
+        cartContainer.addEventListener('mousedown', handleCartesianDown);
+        window.addEventListener('mousemove', handleCartesianMove);
+        window.addEventListener('mouseup', handleCartesianUp);
+        cartContainer.addEventListener('dblclick', handleCartesianDblClick);
+    }
+    window.addEventListener('mousemove', handlePointerMove);
+    window.addEventListener('mouseup', handlePointerUp);
+
     // Touch Events
     canvas.addEventListener('touchstart', handleTouchDown, { passive: false });
     canvas.addEventListener('touchmove', handleTouchMove, { passive: false });
@@ -794,6 +924,286 @@ function getPanTarget(y) {
     return ['in', 'out', 'comp'];
 }
 
+// Cartesian Drag Handlers
+function getCartesianHoverTarget(e) {
+    if (!State.options.cartesianMode || (!e.shiftKey && !State.options.dragPanActive)) return null;
+
+    let hoverBox = null;
+    let hoverBoxRect = null;
+    const THRESHOLD = 10;
+
+    document.querySelectorAll('.cartesian-box').forEach(b => {
+        if (b.classList.contains('hidden')) return;
+        const rect = b.getBoundingClientRect();
+        if (e.clientX >= rect.left - THRESHOLD && e.clientX <= rect.right + THRESHOLD &&
+            e.clientY >= rect.top - THRESHOLD && e.clientY <= rect.bottom + THRESHOLD) {
+            hoverBox = b;
+            hoverBoxRect = rect;
+        }
+    });
+
+    if (!hoverBox) return null;
+
+    const isFg = hoverBox.id === 'cartesian-box-fg';
+    const isH = hoverBox.id === 'cartesian-box-h';
+    const isBoth = State.functions.h.enabled;
+
+    const px = e.clientX - hoverBoxRect.left;
+    const py = e.clientY - hoverBoxRect.top;
+    const w = hoverBox.clientWidth;
+    const h = hoverBox.clientHeight;
+    const RESIZE_MARGIN = 20;
+    const AXIS_MARGIN = 8;
+
+    let resizeTarget = null;
+    if (py > h - RESIZE_MARGIN && px < RESIZE_MARGIN) resizeTarget = 'corner-bl';
+    else if (py > h - RESIZE_MARGIN && px > w - RESIZE_MARGIN) resizeTarget = 'corner-br';
+    else if (py > h - RESIZE_MARGIN) resizeTarget = 'edge-bottom';
+    else if (px < RESIZE_MARGIN) resizeTarget = 'edge-left';
+    else if (px > w - RESIZE_MARGIN) resizeTarget = 'edge-right';
+
+    if (resizeTarget) {
+        if (isBoth) {
+            if (isFg && !['edge-left', 'edge-bottom', 'corner-bl'].includes(resizeTarget)) resizeTarget = null;
+            if (isH && !['edge-right', 'edge-bottom', 'corner-br'].includes(resizeTarget)) resizeTarget = null;
+        }
+    }
+
+    if (resizeTarget) return { type: 'resize', box: hoverBox.id, target: resizeTarget };
+
+    const dynaW = canvas.clientWidth;
+    const scaleKeyX = isFg ? 'scaleInput' : 'scaleF';
+    const offsetKeyX = isFg ? 'offsetIn' : 'offsetOut';
+    const scaleKeyY = isFg ? 'scaleF' : 'scaleH';
+    const offsetKeyY = isFg ? 'offsetOut' : 'offsetComp';
+
+    const minLogicX = (0 - dynaW / 2 - State.view[offsetKeyX]) / State.view[scaleKeyX];
+    const maxLogicX = (dynaW - dynaW / 2 - State.view[offsetKeyX]) / State.view[scaleKeyX];
+    const minLogicY = (0 - dynaW / 2 - State.view[offsetKeyY]) / State.view[scaleKeyY];
+    const maxLogicY = (dynaW - dynaW / 2 - State.view[offsetKeyY]) / State.view[scaleKeyY];
+
+    const logicToPxX = (logicX, minL, maxL, wBox) => ((logicX - minL) / (maxL - minL)) * wBox;
+    const logicToPxY = (logicY, minL, maxL, hBox) => hBox - ((logicY - minL) / (maxL - minL)) * hBox;
+
+    const x0 = logicToPxX(0, minLogicX, maxLogicX, w);
+    const y0 = logicToPxY(0, minLogicY, maxLogicY, h);
+
+    if (Math.abs(px - x0) < AXIS_MARGIN) return { type: 'axis', box: hoverBox.id, target: 'axis-y' };
+    if (Math.abs(py - y0) < AXIS_MARGIN) return { type: 'axis', box: hoverBox.id, target: 'axis-x' };
+
+    return null;
+}
+
+function handleCartesianDown(e) {
+    if (!State.options.cartesianMode) return;
+
+    let hoverBox = null;
+    document.querySelectorAll('.cartesian-box').forEach(b => {
+        if (b.classList.contains('hidden')) return;
+        const rect = b.getBoundingClientRect();
+        if (e.clientX >= rect.left && e.clientX <= rect.right &&
+            e.clientY >= rect.top && e.clientY <= rect.bottom) {
+            hoverBox = b;
+        }
+    });
+
+    if (!e.shiftKey && !State.options.dragPanActive) {
+        if (hoverBox) {
+            State.cartDragState.active = true;
+            State.cartDragState.type = 'pan';
+            State.cartDragState.box = hoverBox.id;
+            State.cartDragState.startX = e.clientX;
+            State.cartDragState.startY = e.clientY;
+
+            const isFg = hoverBox.id === 'cartesian-box-fg';
+            State.cartDragState.startOffsetX = State.view[isFg ? 'offsetIn' : 'offsetOut'];
+            State.cartDragState.startOffsetY = State.view[isFg ? 'offsetOut' : 'offsetComp'];
+
+            e.preventDefault();
+            e.stopPropagation();
+        } else {
+            handlePointerDown(e);
+        }
+        return;
+    }
+    const hover = getCartesianHoverTarget(e);
+    if (hover) {
+        State.cartDragState.active = true;
+        State.cartDragState.type = hover.type;
+        State.cartDragState.box = hover.box;
+        State.cartDragState.target = hover.target;
+        State.cartDragState.startX = e.clientX;
+        State.cartDragState.startY = e.clientY;
+
+        const isFg = hover.box === 'cartesian-box-fg';
+        const boxKey = isFg ? 'fg' : 'h';
+        State.cartDragState.startW = State.cartesianDimensions[boxKey].w;
+        State.cartDragState.startH = State.cartesianDimensions[boxKey].h;
+
+        State.cartDragState.startScaleX = State.view[isFg ? 'scaleInput' : 'scaleF'];
+        State.cartDragState.startScaleY = State.view[isFg ? 'scaleF' : 'scaleH'];
+        State.cartDragState.startOffsetX = State.view[isFg ? 'offsetIn' : 'offsetOut'];
+        State.cartDragState.startOffsetY = State.view[isFg ? 'offsetOut' : 'offsetComp'];
+
+        e.preventDefault();
+        e.stopPropagation();
+    }
+}
+
+function handleCartesianMove(e) {
+    const cartContainer = document.getElementById('cartesian-container');
+    if (!State.options.cartesianMode || !cartContainer) return;
+
+    if (State.cartDragState.active) {
+        State.hoverState.axisTarget = null; // Clear dynagraph hover while dragging cartesian
+        
+        const dx = e.clientX - State.cartDragState.startX;
+        const dy = e.clientY - State.cartDragState.startY;
+
+        const isFg = State.cartDragState.box === 'cartesian-box-fg';
+        const boxKey = isFg ? 'fg' : 'h';
+
+        if (State.cartDragState.type === 'resize') {
+            let newW = State.cartDragState.startW;
+            let newH = State.cartDragState.startH;
+            const t = State.cartDragState.target;
+
+            if (t.includes('right')) newW = State.cartDragState.startW + dx * 2;
+            if (t.includes('left')) newW = State.cartDragState.startW - dx * 2;
+            if (t.includes('bottom')) newH = State.cartDragState.startH + dy;
+
+            if (t === 'corner-bl') {
+                newW = State.cartDragState.startW - dx * 2;
+                newH = newW * (State.cartDragState.startH / State.cartDragState.startW);
+            }
+            if (t === 'corner-br') {
+                newW = State.cartDragState.startW + dx * 2;
+                newH = newW * (State.cartDragState.startH / State.cartDragState.startW);
+            }
+
+            if (newW < 50) newW = 50;
+            if (newH < 50) newH = 50;
+
+            if (State.functions.h.enabled) {
+                const otherKey = isFg ? 'h' : 'fg';
+                const otherW = State.cartesianDimensions[otherKey].w;
+                const otherH = State.cartesianDimensions[otherKey].h;
+
+                let snapped = false;
+                if (Math.abs(newW - otherW) < 15) { newW = otherW; snapped = true; }
+                if (Math.abs(newH - otherH) < 15) { newH = otherH; snapped = true; }
+
+                const otherBoxId = isFg ? 'cartesian-box-h' : 'cartesian-box-fg';
+                const otherBox = document.getElementById(otherBoxId);
+                if (snapped) otherBox.classList.add('snap-hover');
+                else otherBox.classList.remove('snap-hover');
+            }
+
+            State.cartesianDimensions[boxKey].w = newW;
+            State.cartesianDimensions[boxKey].h = newH;
+            State.cartesianDimensions.isCustom = true;
+            applyCartesianDimensions();
+        } else if (State.cartDragState.type === 'axis') {
+            const scaleKeyX = isFg ? 'scaleInput' : 'scaleF';
+            const offsetKeyX = isFg ? 'offsetIn' : 'offsetOut';
+            const scaleKeyY = isFg ? 'scaleF' : 'scaleH';
+            const offsetKeyY = isFg ? 'offsetOut' : 'offsetComp';
+
+            const box = document.getElementById(State.cartDragState.box);
+            const rect = box.getBoundingClientRect();
+
+            if (State.cartDragState.target === 'axis-x') {
+                const ratio = Math.exp(dx * 0.01);
+                const px = State.cartDragState.startX - rect.left;
+                const fx = px / box.clientWidth;
+                const dynaCenterPx = fx * canvas.clientWidth;
+                const w2 = canvas.clientWidth / 2;
+
+                let newScale = State.cartDragState.startScaleX * ratio;
+                if (newScale < 1e-15) newScale = 1e-15;
+                if (newScale > 1e15) newScale = 1e15;
+
+                const logicX = (dynaCenterPx - w2 - State.cartDragState.startOffsetX) / State.cartDragState.startScaleX;
+                State.view[scaleKeyX] = newScale;
+                State.view[offsetKeyX] = dynaCenterPx - w2 - logicX * newScale;
+            } else if (State.cartDragState.target === 'axis-y') {
+                const ratio = Math.exp(-dy * 0.01);
+                const py = State.cartDragState.startY - rect.top;
+                const fy = 1 - (py / box.clientHeight);
+                const dynaCenterPx = fy * canvas.clientWidth;
+                const w2 = canvas.clientWidth / 2;
+
+                let newScale = State.cartDragState.startScaleY * ratio;
+                if (newScale < 1e-15) newScale = 1e-15;
+                if (newScale > 1e15) newScale = 1e15;
+
+                const logicY = (dynaCenterPx - w2 - State.cartDragState.startOffsetY) / State.cartDragState.startScaleY;
+                State.view[scaleKeyY] = newScale;
+                State.view[offsetKeyY] = dynaCenterPx - w2 - logicY * newScale;
+            }
+        } else if (State.cartDragState.type === 'pan') {
+            const scaleKeyX = isFg ? 'scaleInput' : 'scaleF';
+            const offsetKeyX = isFg ? 'offsetIn' : 'offsetOut';
+            const offsetKeyY = isFg ? 'offsetOut' : 'offsetComp';
+
+            const box = document.getElementById(State.cartDragState.box);
+            const dynaDx = dx * (canvas.clientWidth / box.clientWidth);
+            const dynaDy = dy * (canvas.clientWidth / box.clientHeight);
+
+            State.view[offsetKeyX] = State.cartDragState.startOffsetX + dynaDx;
+            State.view[offsetKeyY] = State.cartDragState.startOffsetY - dynaDy;
+        }
+    } else {
+        const hover = getCartesianHoverTarget(e);
+        State.cartDragState.hover = hover;
+
+        cartContainer.querySelectorAll('.cartesian-box').forEach(b => {
+            b.classList.remove('resize-hover');
+            b.classList.remove('snap-hover');
+        });
+
+        if (hover) {
+            State.hoverState.axisTarget = null; // Prioritize cartesian hover
+            if (hover.type === 'resize') {
+                document.getElementById(hover.box).classList.add('resize-hover');
+            }
+            let c = 'default';
+            if (hover.type === 'resize') {
+                if (hover.target === 'edge-bottom') c = 'ns-resize';
+                else if (hover.target.includes('left') || hover.target.includes('right')) c = 'ew-resize';
+                if (hover.target === 'corner-bl') c = 'nesw-resize';
+                else if (hover.target === 'corner-br') c = 'nwse-resize';
+            } else if (hover.type === 'axis') {
+                if (hover.target === 'axis-y') c = 'ns-resize';
+                else c = 'ew-resize';
+            }
+            document.body.style.cursor = c;
+        } else {
+            document.body.style.cursor = State.dragState.active || State.pinchState.active ? 'grabbing' : 'default';
+        }
+    }
+}
+
+function handleCartesianUp(e) {
+    if (State.cartDragState.active) {
+        State.cartDragState.active = false;
+        document.querySelectorAll('.cartesian-box').forEach(b => b.classList.remove('snap-hover'));
+    }
+}
+
+function handleCartesianDblClick(e) {
+    if (!State.options.cartesianMode || (!e.shiftKey && !State.options.dragPanActive)) return;
+    const hover = getCartesianHoverTarget(e);
+    if (hover && hover.type === 'resize') {
+        const isFg = hover.box === 'cartesian-box-fg';
+        const boxKey = isFg ? 'fg' : 'h';
+        State.cartesianDimensions[boxKey].w = 220;
+        State.cartesianDimensions[boxKey].h = 220;
+        State.cartesianDimensions.isCustom = (State.cartesianDimensions.fg.w !== 220 || State.cartesianDimensions.h.w !== 220);
+        applyCartesianDimensions();
+    }
+}
+
 // Interaction Handlers (Simplified for Plan implementation)
 function handlePointerDown(e) {
     if (e.button !== 0) return; // Left click only
@@ -817,7 +1227,7 @@ function handlePointerDown(e) {
     const hitRadius = 20;
     const hitArea = 40; // larger area for picking an axis to resize
 
-    if (e.shiftKey) {
+    if (e.shiftKey || State.options.dragPanActive) {
         State.dragState.active = true;
         State.dragState.startX = x;
         State.dragState.startY = y;
@@ -938,7 +1348,7 @@ function handlePointerMove(e) {
         let newHoverTarget = null;
         let newHoverAxis = null;
 
-        if (e.shiftKey) {
+        if (e.shiftKey || State.options.dragPanActive) {
             const edgeArea = 50;
             if (x < edgeArea || x > rect.width - edgeArea) {
                 newHoverAxis = 'spacing';
@@ -1294,7 +1704,7 @@ function handleWheel(e) {
 
 const getThemeColor = (colorName) => {
     const isDark = State.options.darkMode;
-    switch(colorName) {
+    switch (colorName) {
         case 'text': return isDark ? '#e0e0e0' : '#333333';
         case 'bg': return isDark ? '#0f0e15' : '#ffffff';
         case 'border': return isDark ? '#332f40' : '#e0e0e0';
@@ -1328,6 +1738,18 @@ function render() {
     }
 
     const isAxisActive = (name) => {
+        if (State.cartDragState.active && State.cartDragState.type === 'axis') {
+            const isFg = State.cartDragState.box === 'cartesian-box-fg';
+            const tgt = State.cartDragState.target;
+            if (isFg) {
+                if (tgt === 'axis-x' && name === 'input') return true;
+                if (tgt === 'axis-y' && name === 'output') return true;
+            } else {
+                if (tgt === 'axis-x' && name === 'output') return true;
+                if (tgt === 'axis-y' && name === 'comp') return true;
+            }
+        }
+
         const h = State.dragState.active ? State.dragState.axisTarget : State.hoverState.axisTarget;
         if (!h || h === 'pan' || h === 'spacing') return false;
         if (h === 'all') return true;
@@ -1634,7 +2056,9 @@ function calculateStep(logicWidth, pixelWidth) {
 function drawAxis(y, label, scale, isHovered = false, offset = 0, isScrolled = false) {
     const w = canvas.clientWidth;
 
-    const axisColor = isScrolled ? '#aaaaaa' : (isHovered ? '#80e535' : (State.options.darkMode ? '#aaaaaa' : '#777777'));
+    const normalColor = State.options.darkMode ? '#aaaaaa' : '#777777';
+    const scrolledColor = State.options.darkMode ? '#555555' : '#aaaaaa';
+    const axisColor = isScrolled ? scrolledColor : (isHovered ? '#80e535' : normalColor);
 
     // Line
     ctx.beginPath();
@@ -2020,11 +2444,11 @@ const formatVal = (v, scale = null) => {
     if (isNaN(v)) return "NaN";
     const absV = Math.abs(v);
     if (absV === 0) return "0";
-    
+
     if (absV >= 1e6 || absV <= 1e-3) {
         return v.toExponential(2);
     }
-    
+
     let dec = 2;
     if (scale && typeof canvas !== 'undefined' && canvas && typeof calculateStep !== 'undefined') {
         const w = canvas.clientWidth;
@@ -2073,6 +2497,30 @@ function renderCartesian() {
     const drawCartesianAxes = (ctx, minX, maxX, minY, maxY, cw, ch, scaleX, scaleY) => {
         if (cw <= 0 || ch <= 0) return;
 
+        const isHoverBox = State.cartDragState.hover && State.cartDragState.hover.type === 'axis' && 
+            ((ctx === fgCtx && State.cartDragState.hover.box === 'cartesian-box-fg') || 
+             (ctx === hCtx && State.cartDragState.hover.box === 'cartesian-box-h'));
+             
+        const isDragBox = State.cartDragState.active && State.cartDragState.type === 'axis' && 
+            ((ctx === fgCtx && State.cartDragState.box === 'cartesian-box-fg') || 
+             (ctx === hCtx && State.cartDragState.box === 'cartesian-box-h'));
+
+        let hoverX = (isHoverBox && State.cartDragState.hover.target === 'axis-x') || 
+                     (isDragBox && State.cartDragState.target === 'axis-x');
+        let hoverY = (isHoverBox && State.cartDragState.hover.target === 'axis-y') || 
+                     (isDragBox && State.cartDragState.target === 'axis-y');
+
+        if (State.dragState.active && State.dragState.axisTarget) {
+            const dt = State.dragState.axisTarget;
+            if (ctx === fgCtx) {
+                if (dt === 'input' || dt === 'in_out' || dt === 'all') hoverX = true;
+                if (dt === 'output' || dt === 'in_out' || dt === 'out_comp' || dt === 'all') hoverY = true;
+            } else if (ctx === hCtx) {
+                if (dt === 'output' || dt === 'in_out' || dt === 'out_comp' || dt === 'all') hoverX = true;
+                if (dt === 'comp' || dt === 'out_comp' || dt === 'all') hoverY = true;
+            }
+        }
+
         const y0 = logicToPxY(0, minY, maxY, ch);
         const x0 = logicToPxX(0, minX, maxX, cw);
 
@@ -2115,7 +2563,7 @@ function renderCartesian() {
         ctx.font = '10px "Space Mono"';
 
         ctx.beginPath();
-        ctx.strokeStyle = getThemeColor('grid');
+        ctx.strokeStyle = hoverX ? '#80e535' : getThemeColor('grid');
         ctx.lineWidth = 1;
         for (let x = startTickX; x <= maxX; x += stepX) {
             if (Math.abs(x) < 1e-9) continue;
@@ -2128,16 +2576,21 @@ function renderCartesian() {
                 const str = formatVal(x, scaleX);
                 ctx.stroke();
                 ctx.lineWidth = 3; ctx.strokeStyle = getThemeColor('outline'); ctx.strokeText(str, px, y0_c - 6);
-                ctx.fillStyle = getThemeColor('text'); ctx.fillText(str, px, y0_c - 6);
+                ctx.fillStyle = hoverX ? '#80e535' : getThemeColor('text'); ctx.fillText(str, px, y0_c - 6);
             } else {
                 ctx.textBaseline = 'top';
                 const str = formatVal(x, scaleX);
                 ctx.stroke();
                 ctx.lineWidth = 3; ctx.strokeStyle = getThemeColor('outline'); ctx.strokeText(str, px, y0_c + 6);
-                ctx.fillStyle = getThemeColor('text'); ctx.fillText(str, px, y0_c + 6);
+                ctx.fillStyle = hoverX ? '#80e535' : getThemeColor('text'); ctx.fillText(str, px, y0_c + 6);
             }
-            ctx.beginPath(); ctx.strokeStyle = getThemeColor('grid'); ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.strokeStyle = hoverX ? '#80e535' : getThemeColor('grid'); ctx.lineWidth = 1;
         }
+
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.strokeStyle = hoverY ? '#80e535' : getThemeColor('grid');
+        ctx.lineWidth = 1;
 
         for (let y = startTickY; y <= maxY; y += stepY) {
             if (Math.abs(y) < 1e-9) continue;
@@ -2150,17 +2603,30 @@ function renderCartesian() {
                 const str = formatVal(y, scaleY);
                 ctx.stroke();
                 ctx.lineWidth = 3; ctx.strokeStyle = getThemeColor('outline'); ctx.strokeText(str, x0_c + 6, py);
-                ctx.fillStyle = getThemeColor('text'); ctx.fillText(str, x0_c + 6, py);
+                ctx.fillStyle = hoverY ? '#80e535' : getThemeColor('text'); ctx.fillText(str, x0_c + 6, py);
             } else {
                 ctx.textAlign = 'right';
                 const str = formatVal(y, scaleY);
                 ctx.stroke();
                 ctx.lineWidth = 3; ctx.strokeStyle = getThemeColor('outline'); ctx.strokeText(str, x0_c - 6, py);
-                ctx.fillStyle = getThemeColor('text'); ctx.fillText(str, x0_c - 6, py);
+                ctx.fillStyle = hoverY ? '#80e535' : getThemeColor('text'); ctx.fillText(str, x0_c - 6, py);
             }
-            ctx.beginPath(); ctx.strokeStyle = getThemeColor('grid'); ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.strokeStyle = hoverY ? '#80e535' : getThemeColor('grid'); ctx.lineWidth = 1;
         }
         ctx.stroke();
+
+        if (hoverX || hoverY) {
+            ctx.beginPath();
+            ctx.strokeStyle = '#80e535';
+            ctx.lineWidth = 2;
+            if (hoverX && 0 >= minY && 0 <= maxY) {
+                ctx.moveTo(0, y0); ctx.lineTo(cw, y0);
+            }
+            if (hoverY && 0 >= minX && 0 <= maxX) {
+                ctx.moveTo(x0, 0); ctx.lineTo(x0, ch);
+            }
+            ctx.stroke();
+        }
     };
 
     drawCartesianAxes(fgCtx, minLogicX_fg, maxLogicX_fg, minLogicY_fg, maxLogicY_fg, wFg, hFg, State.view.scaleInput, State.view.scaleF);

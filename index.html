@@ -153,6 +153,9 @@
                     <span class="material-symbols-outlined">link</span>
                 </button>
                 <div class="divider"></div>
+                <button id="btn-drag-pan" class="icon-btn toggle-btn" title="Toggle Drag & Pan (Acts as Shift)">
+                    <span class="material-symbols-outlined">drag_pan</span>
+                </button>
                 <button id="btn-fullscreen" class="icon-btn" title="Toggle Fullscreen">
                     <span class="material-symbols-outlined">fullscreen</span>
                 </button>
@@ -176,7 +179,12 @@
                 </label>
             </div>
             <div class="control-group" id="cartesian-size-group">
-                <div class="control-label">Cartesian Size</div>
+                <div class="control-label" style="display: flex; justify-content: space-between; align-items: center;">
+                    <span>Cartesian Size</span>
+                    <button class="icon-btn" id="btn-reset-cart-size" title="Restore Original Size" style="display: none; padding: 2px;">
+                        <span class="material-symbols-outlined" style="font-size: 16px;">refresh</span>
+                    </button>
+                </div>
                 <input type="range" id="cartesian-size" min="100" max="400" value="220" step="1">
             </div>
             <div class="control-group control-group-row">
