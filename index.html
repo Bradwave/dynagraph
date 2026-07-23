@@ -122,8 +122,8 @@
                     <!-- Composition h(x) -->
                     <div class="function-box" id="box-h">
                         <div class="func-live-val-stack left" id="in-stack-h">
-                            <div id="in-val-h-f" style="color: #1484e6">2.00</div>
-                            <div id="in-val-h-g" style="color: #e64a19; display: none;">0.50</div>
+                            <div id="in-val-h-f" class="anim-target-in" style="color: #1484e6" data-val="">2.00</div>
+                            <div id="in-val-h-g" class="anim-target-in" style="color: #e64a19; display: none;" data-val="">0.50</div>
                         </div>
                         <span class="material-symbols-outlined func-arrow">arrow_right_alt</span>
                         <div class="func-main-content">
@@ -138,8 +138,8 @@
                         </div>
                         <span class="material-symbols-outlined func-arrow">arrow_right_alt</span>
                         <div class="func-live-val-stack right" id="out-stack-h">
-                            <div id="out-val-h-f" style="color: #1484e6">0.91</div>
-                            <div id="out-val-h-g" style="color: #e64a19; display: none;">0.48</div>
+                            <div id="out-val-h-f" class="anim-target-out" style="color: #1484e6" data-val="">0.91</div>
+                            <div id="out-val-h-g" class="anim-target-out" style="color: #e64a19; display: none;" data-val="">0.48</div>
                         </div>
                         <div class="mobile-expand-toggle">
                             <span class="material-symbols-outlined">chevron_left</span>
@@ -200,6 +200,13 @@
                 <div class="control-label" style="margin-bottom: 0;">Dark Mode</div>
                 <label class="switch" style="margin-top: 0;">
                     <input type="checkbox" id="dark-mode-toggle">
+                    <span class="slider round"></span>
+                </label>
+            </div>
+            <div class="control-group control-group-row">
+                <div class="control-label" style="margin-bottom: 0;">Animations</div>
+                <label class="switch" style="margin-top: 0;">
+                    <input type="checkbox" id="animations-toggle">
                     <span class="slider round"></span>
                 </label>
             </div>

@@ -194,6 +194,7 @@ canvas {
     font-family: var(--font-mono);
     min-width: 44px;
     text-align: center;
+    position: relative;
 }
 .func-live-val.left {
     color: var(--color-text-muted);
@@ -209,6 +210,55 @@ canvas {
     font-family: var(--font-mono);
     min-width: 44px;
     text-align: center;
+}
+.func-live-val-stack div {
+    position: relative;
+}
+
+@keyframes flow-input {
+    0% { transform: translateX(0); opacity: 0.4; }
+    50% { transform: translateX(25px); opacity: 0; }
+    100% { transform: translateX(25px); opacity: 0; }
+}
+
+@keyframes flow-output {
+    0% { transform: translateX(-25px); opacity: 0; }
+    50% { transform: translateX(-25px); opacity: 0; }
+    100% { transform: translateX(0); opacity: 0.4; }
+}
+
+body.animations-enabled .func-live-val.left::after,
+body.animations-enabled .anim-target-in::after {
+    content: attr(data-val);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    color: inherit;
+    animation: flow-input 2s infinite ease-out;
+    pointer-events: none;
+    z-index: 10;
+}
+
+body.animations-enabled .func-live-val.right::after,
+body.animations-enabled .anim-target-out::after {
+    content: attr(data-val);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    color: inherit;
+    animation: flow-output 2s infinite ease-out;
+    pointer-events: none;
+    z-index: 10;
 }
 
 .func-arrow {

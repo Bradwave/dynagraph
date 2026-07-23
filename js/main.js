@@ -23,6 +23,7 @@ const State = {
         dragPanActive: false,
         dist12: 150,
         dist23: 150,
+        animations: false,
         compConnection: '2_to_3', // '2_to_3', '1_to_3', 'both'
         cartesianMode: false,
         fullLabels: true
@@ -272,9 +273,8 @@ function init() {
 
     loadState();
 
-    if (State.options.darkMode) {
-        document.body.classList.add('dark-mode');
-    }
+    if (State.options.darkMode) document.body.classList.add('dark-mode');
+    if (State.options.animations) document.body.classList.add('animations-enabled');
 
     resizeCanvas();
     window.addEventListener('resize', resizeCanvas);
@@ -468,6 +468,16 @@ function initUI() {
                 document.body.classList.remove('dark-mode');
             }
             render();
+            scheduleSave();
+        });
+    }
+
+    const animToggle = document.getElementById('animations-toggle');
+    if (animToggle) {
+        animToggle.checked = State.options.animations;
+        animToggle.addEventListener('change', (e) => {
+            State.options.animations = e.target.checked;
+            document.body.classList.toggle('animations-enabled', State.options.animations);
             scheduleSave();
         });
     }
@@ -1924,19 +1934,12 @@ function render() {
     }
 
     let lastCompY = null;
-
-    // Reset h values display
-    ['f', 'g'].forEach(key => {
-        const inHEl = document.getElementById(`in-val-h-${key}`);
-        const outHEl = document.getElementById(`out-val-h-${key}`);
-        if (inHEl) inHEl.style.display = 'none';
-        if (outHEl) outHEl.style.display = 'none';
-    });
+    const activeKeys = ['g', 'f'].filter(k => State.functions[k].enabled);
+    const renderedHKeys = [];
 
     const labelsToDraw = [];
 
     // Draw Functions
-    const activeKeys = ['g', 'f'].filter(k => State.functions[k].enabled);
 
     // First draw samples and traces
     activeKeys.forEach(key => {
@@ -2040,12 +2043,20 @@ function render() {
         const outEl = document.getElementById(`out-val-${key}`);
 
         if (inEl) {
-            inEl.innerText = formatVal(inputX, State.view.scaleInput);
-            inEl.style.color = color;
+            const val = formatVal(inputX, State.view.scaleInput);
+            if (inEl.getAttribute('data-val') !== val) {
+                inEl.innerText = val;
+                inEl.setAttribute('data-val', val);
+            }
+            if (inEl.style.color !== color) inEl.style.color = color;
         }
         if (outEl) {
-            outEl.innerText = formatVal(outX, State.view.scaleF);
-            outEl.style.color = color;
+            const val = formatVal(outX, State.view.scaleF);
+            if (outEl.getAttribute('data-val') !== val) {
+                outEl.innerText = val;
+                outEl.setAttribute('data-val', val);
+            }
+            if (outEl.style.color !== color) outEl.style.color = color;
         }
 
         let splitMode = null;
@@ -2090,20 +2101,29 @@ function render() {
         });
 
         if (State.functions.h.enabled && isNaN(outX) === false) {
+            renderedHKeys.push(key);
             const outH = evalFunc('h', outX);
             const isHovered = false;
 
             const inHEl = document.getElementById(`in-val-h-${key}`);
             const outHEl = document.getElementById(`out-val-h-${key}`);
             if (inHEl) {
-                inHEl.innerText = formatVal(outX, State.view.scaleF);
-                inHEl.style.display = 'block';
-                inHEl.style.color = color;
+                const val = formatVal(outX, scaleOut);
+                if (inHEl.getAttribute('data-val') !== val) {
+                    inHEl.innerText = val;
+                    inHEl.setAttribute('data-val', val);
+                }
+                if (inHEl.style.display !== 'block') inHEl.style.display = 'block';
+                if (inHEl.style.color !== color) inHEl.style.color = color;
             }
             if (outHEl) {
-                outHEl.innerText = formatVal(outH, State.view.scaleH);
-                outHEl.style.display = 'block';
-                outHEl.style.color = compColor;
+                const val = formatVal(outH, State.view.scaleH);
+                if (outHEl.getAttribute('data-val') !== val) {
+                    outHEl.innerText = val;
+                    outHEl.setAttribute('data-val', val);
+                }
+                if (outHEl.style.display !== 'block') outHEl.style.display = 'block';
+                if (outHEl.style.color !== compColor) outHEl.style.color = compColor;
             }
 
             let labelHBottomAnchor = 'top';
@@ -2122,6 +2142,16 @@ function render() {
                 labelTop: labelHTop, labelBottom: labelHBottom, labelsToDraw, isHovered, parentColor: color,
                 anchorOut: labelHBottomAnchor, labelOffsetOut: labelHBottomOffset
             });
+        }
+    });
+
+    // Hide any h elements that were not rendered this frame
+    ['f', 'g'].forEach(key => {
+        if (!renderedHKeys.includes(key)) {
+            const inHEl = document.getElementById(`in-val-h-${key}`);
+            const outHEl = document.getElementById(`out-val-h-${key}`);
+            if (inHEl && inHEl.style.display !== 'none') inHEl.style.display = 'none';
+            if (outHEl && outHEl.style.display !== 'none') outHEl.style.display = 'none';
         }
     });
 
