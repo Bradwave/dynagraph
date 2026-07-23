@@ -39,7 +39,8 @@ const State = {
         scaleH: 40,
         offsetIn: 0,
         offsetOut: 0,
-        offsetComp: 0
+        offsetComp: 0,
+        offsetY: 0
     },
     scrollState: {
         activeAxes: [],
@@ -954,7 +955,7 @@ function pxToLogicX(px, scale, offset = 0) {
 function getPanTarget(y) {
     const rect = canvas.getBoundingClientRect();
     const h = rect.height;
-    const centerY = h / 2;
+    const centerY = h / 2 + (State.view.offsetY || 0);
     const numAxes = (State.functions.h.enabled && (State.functions.f.enabled || State.functions.g.enabled)) ? 3 : 2;
 
     let y1, y2, y3;
@@ -1376,7 +1377,7 @@ function handlePointerDown(e) {
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
 
-    const centerY = canvas.clientHeight / 2;
+    const centerY = canvas.clientHeight / 2 + (State.view.offsetY || 0);
     const numAxes = (State.functions.h.enabled && (State.functions.f.enabled || State.functions.g.enabled)) ? 3 : 2;
 
     let y1, y2, y3;
@@ -1405,18 +1406,25 @@ function handlePointerDown(e) {
         if (x < edgeArea || x > rect.width - edgeArea) {
             State.dragState.axisTarget = 'spacing';
             if (numAxes === 3) {
-                if (Math.abs(y - y2) < 60 || y < y1 - 30 || y > y3 + 30) {
+                if (Math.abs(y - y2) < 60) {
                     State.dragState.spacingTarget = 'all';
+                } else if (y < y1 - 30 || y > y3 + 30) {
+                    State.dragState.spacingTarget = 'pan';
                 } else if (y < y2) {
                     State.dragState.spacingTarget = 'top';
                 } else {
                     State.dragState.spacingTarget = 'bottom';
                 }
             } else {
-                State.dragState.spacingTarget = 'all';
+                if (y < y1 - 30 || y > y2 + 30) {
+                    State.dragState.spacingTarget = 'pan';
+                } else {
+                    State.dragState.spacingTarget = 'all';
+                }
             }
             State.dragState.startSpacing12 = State.options.dist12;
             State.dragState.startSpacing23 = State.options.dist23;
+            State.dragState.startOffsetY = State.view.offsetY || 0;
             return;
         }
 
@@ -1494,7 +1502,7 @@ function handlePointerMove(e) {
         State.hoverState.x = x;
         State.hoverState.y = y;
         // Handle hovering logic
-        const centerY = canvas.clientHeight / 2;
+        const centerY = canvas.clientHeight / 2 + (State.view.offsetY || 0);
         const numAxes = (State.functions.h.enabled && (State.functions.f.enabled || State.functions.g.enabled)) ? 3 : 2;
 
         let y1, y2, y3;
@@ -1518,15 +1526,21 @@ function handlePointerMove(e) {
             if (x < edgeArea || x > rect.width - edgeArea) {
                 newHoverAxis = 'spacing';
                 if (numAxes === 3) {
-                    if (Math.abs(y - y2) < 60 || y < y1 - 30 || y > y3 + 30) {
+                    if (Math.abs(y - y2) < 60) {
                         State.hoverState.spacingTarget = 'all';
+                    } else if (y < y1 - 30 || y > y3 + 30) {
+                        State.hoverState.spacingTarget = 'pan';
                     } else if (y < y2) {
                         State.hoverState.spacingTarget = 'top';
                     } else {
                         State.hoverState.spacingTarget = 'bottom';
                     }
                 } else {
-                    State.hoverState.spacingTarget = 'all';
+                    if (y < y1 - 30 || y > y2 + 30) {
+                        State.hoverState.spacingTarget = 'pan';
+                    } else {
+                        State.hoverState.spacingTarget = 'all';
+                    }
                 }
             } else {
                 const panTargets = getPanTarget(y);
@@ -1558,9 +1572,9 @@ function handlePointerMove(e) {
         if (State.hoverState.target) {
             canvas.style.cursor = 'grab';
         } else if (State.hoverState.axisTarget === 'spacing') {
-            canvas.style.cursor = 'ns-resize';
+            canvas.style.cursor = State.hoverState.spacingTarget === 'pan' ? 'move' : 'ns-resize';
         } else if (State.hoverState.axisTarget) {
-            canvas.style.cursor = 'ew-resize';
+            canvas.style.cursor = 'grab';
         } else {
             canvas.style.cursor = 'default';
         }
@@ -1568,7 +1582,7 @@ function handlePointerMove(e) {
     }
 
     // if dragging
-    canvas.style.cursor = State.dragState.target ? 'grabbing' : (State.dragState.axisTarget === 'spacing' ? 'ns-resize' : (State.dragState.isShift ? 'ew-resize' : 'grabbing'));
+    canvas.style.cursor = State.dragState.target ? 'grabbing' : (State.dragState.axisTarget === 'spacing' ? (State.dragState.spacingTarget === 'pan' ? 'move' : 'ns-resize') : (State.dragState.isShift ? 'ew-resize' : 'grabbing'));
 
     if (State.dragState.target) {
         // Move input dot
@@ -1615,7 +1629,7 @@ function handlePointerMove(e) {
             const dy = y - State.dragState.startY;
             let target = State.dragState.spacingTarget;
             let delta = 0;
-            const centerY = canvas.clientHeight / 2;
+            const centerY = canvas.clientHeight / 2 + (State.view.offsetY || 0);
 
             if (target === 'all') {
                 delta = Math.abs(y - centerY) - Math.abs(State.dragState.startY - centerY);
@@ -1625,9 +1639,12 @@ function handlePointerMove(e) {
                 delta = dy; // dragging DOWN increases distance
             }
 
-            if (target === 'all') {
-                State.options.dist12 = Math.max(20, Math.min(1000, State.dragState.startSpacing12 + delta));
-                State.options.dist23 = Math.max(20, Math.min(1000, State.dragState.startSpacing23 + delta));
+            if (target === 'pan') {
+                State.view.offsetY = State.dragState.startOffsetY + dy;
+            } else if (target === 'all') {
+                const deltaAll = Math.abs(y - centerY) - Math.abs(State.dragState.startY - centerY);
+                State.options.dist12 = Math.max(20, Math.min(1000, State.dragState.startSpacing12 + deltaAll));
+                State.options.dist23 = Math.max(20, Math.min(1000, State.dragState.startSpacing23 + deltaAll));
             } else if (target === 'top') {
                 State.options.dist12 = Math.max(20, Math.min(1000, State.dragState.startSpacing12 + delta));
             } else if (target === 'bottom') {
@@ -1747,7 +1764,7 @@ function handleTouchDown(e) {
             // Horizontal pinch (scaling)
             State.pinchState.isVertical = false;
 
-            const canvasCenterY = canvas.clientHeight / 2;
+            const canvasCenterY = canvas.clientHeight / 2 + (State.view.offsetY || 0);
             const numAxes = (State.functions.h.enabled && (State.functions.f.enabled || State.functions.g.enabled)) ? 3 : 2;
             let axisY1, axisY2, axisY3;
             if (numAxes === 2) {
@@ -1897,7 +1914,7 @@ function render() {
 
     // Determine axes positions
     const numAxes = (State.functions.h.enabled && (State.functions.f.enabled || State.functions.g.enabled)) ? 3 : 2;
-    const centerY = h / 2;
+    const centerY = h / 2 + (State.view.offsetY || 0);
 
     let y1, y2, y3;
     if (numAxes === 2) {
@@ -1960,7 +1977,12 @@ function render() {
         if (State.pinchState.active && State.pinchState.axisTarget === 'spacing') target = State.pinchState.spacingTarget;
 
         let topY, botY;
-        if (target === 'all') {
+        let isMoveArrows = false;
+        if (target === 'pan') {
+            topY = y1;
+            botY = (numAxes === 3) ? y3 : y2;
+            isMoveArrows = true;
+        } else if (target === 'all') {
             topY = y1;
             botY = (numAxes === 3) ? y3 : y2;
         } else if (target === 'top') {
@@ -1976,22 +1998,47 @@ function render() {
 
         ctx.strokeStyle = '#80e535';
         ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(edgeX, topY);
-        ctx.lineTo(edgeX, botY);
-        ctx.stroke();
 
-        ctx.beginPath();
-        ctx.moveTo(edgeX - 5, topY + 10);
-        ctx.lineTo(edgeX, topY);
-        ctx.lineTo(edgeX + 5, topY + 10);
-        ctx.stroke();
+        if (isMoveArrows) {
+            ctx.beginPath();
+            ctx.moveTo(edgeX, topY);
+            ctx.lineTo(edgeX, topY - 30);
+            ctx.stroke();
 
-        ctx.beginPath();
-        ctx.moveTo(edgeX - 5, botY - 10);
-        ctx.lineTo(edgeX, botY);
-        ctx.lineTo(edgeX + 5, botY - 10);
-        ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(edgeX - 5, topY - 20);
+            ctx.lineTo(edgeX, topY - 30);
+            ctx.lineTo(edgeX + 5, topY - 20);
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(edgeX, botY);
+            ctx.lineTo(edgeX, botY + 30);
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(edgeX - 5, botY + 20);
+            ctx.lineTo(edgeX, botY + 30);
+            ctx.lineTo(edgeX + 5, botY + 20);
+            ctx.stroke();
+        } else {
+            ctx.beginPath();
+            ctx.moveTo(edgeX, topY);
+            ctx.lineTo(edgeX, botY);
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(edgeX - 5, topY + 10);
+            ctx.lineTo(edgeX, topY);
+            ctx.lineTo(edgeX + 5, topY + 10);
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(edgeX - 5, botY - 10);
+            ctx.lineTo(edgeX, botY);
+            ctx.lineTo(edgeX + 5, botY - 10);
+            ctx.stroke();
+        }
     }
 
     let lastCompY = null;
