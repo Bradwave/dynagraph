@@ -427,7 +427,7 @@ body.animations-enabled .anim-target-out::after {
 /* Floating Menu */
 .floating-menu {
     position: absolute;
-    bottom: 80px;
+    bottom: 100px;
     right: 24px;
     background: var(--color-bg-panel);
     border: 1px solid var(--color-border);
@@ -447,6 +447,9 @@ body.animations-enabled .anim-target-out::after {
 
 #settings-menu {
     --color-accent: #444;
+}
+body.dark-mode #settings-menu {
+    --color-accent: #635b7a;
 }
 
 /* Controls inside floating menu */
@@ -580,6 +583,7 @@ hr {
     font-size: 0.8rem;
     color: var(--color-text-muted);
     pointer-events: none;
+    transition: opacity 0.5s ease;
     box-shadow: 0 2px 8px rgba(0,0,0,0.05);
     z-index: 50;
 }

@@ -774,6 +774,27 @@ function initUI() {
         });
     }
 
+    // Hint Overlay Logic
+    let hintTimeout = null;
+    function hideHint() {
+        const hintEl = document.getElementById('hint-overlay');
+        if (hintEl) hintEl.style.opacity = '0';
+    }
+    function showHint() {
+        const hintEl = document.getElementById('hint-overlay');
+        if (hintEl) hintEl.style.opacity = '1';
+        if (hintTimeout) clearTimeout(hintTimeout);
+        hintTimeout = setTimeout(hideHint, 10000);
+    }
+    
+    // Start initial hint timer
+    hintTimeout = setTimeout(hideHint, 3000);
+
+    const showHelpBtn = document.getElementById('show-help-btn');
+    if (showHelpBtn) {
+        showHelpBtn.addEventListener('click', showHint);
+    }
+
     // Color Picker Modal
     const modal = document.getElementById('color-palette-modal');
     modal.querySelector('.close-btn').addEventListener('click', () => {
