@@ -2405,17 +2405,41 @@ function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, offsetI
     }
 
     // Draw Input point
-    ctx.fillStyle = color;
-    ctx.globalAlpha = (isMain ? 1.0 : 0.5) * baseAlpha;
-    ctx.beginPath();
-    if (splitMode === 'left') {
-        ctx.arc(pxIn, y1, radius, Math.PI / 2, Math.PI * 1.5);
-    } else if (splitMode === 'right') {
-        ctx.arc(pxIn, y1, radius, -Math.PI / 2, Math.PI / 2);
+    if (isComp && parentColor) {
+        ctx.globalAlpha = (isMain ? 1.0 : 0.5) * baseAlpha;
+
+        // Top half
+        ctx.fillStyle = parentColor;
+        ctx.beginPath();
+        ctx.arc(pxIn, y1, radius, Math.PI, 0);
+        ctx.fill();
+
+        // Bottom half
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(pxIn, y1, radius, 0, Math.PI);
+        ctx.fill();
+
+        if (isMain) {
+            ctx.strokeStyle = getThemeColor('halo');
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(pxIn, y1, radius + 1, 0, Math.PI * 2);
+            ctx.stroke();
+        }
     } else {
-        ctx.arc(pxIn, y1, radius, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.globalAlpha = (isMain ? 1.0 : 0.5) * baseAlpha;
+        ctx.beginPath();
+        if (splitMode === 'left') {
+            ctx.arc(pxIn, y1, radius, Math.PI / 2, Math.PI * 1.5);
+        } else if (splitMode === 'right') {
+            ctx.arc(pxIn, y1, radius, -Math.PI / 2, Math.PI / 2);
+        } else {
+            ctx.arc(pxIn, y1, radius, 0, Math.PI * 2);
+        }
+        ctx.fill();
     }
-    ctx.fill();
 
     // Output point
     if (isIntermediate) {
