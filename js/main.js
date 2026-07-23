@@ -1321,6 +1321,8 @@ function handleCartesianMove(e) {
             State.view[offsetKeyY] = State.cartDragState.startOffsetY - dynaDy;
         }
     } else {
+        if (window.matchMedia && window.matchMedia('(hover: none)').matches) return;
+
         const hover = getCartesianHoverTarget(e);
         State.cartDragState.hover = hover;
 
@@ -1620,6 +1622,8 @@ function handlePointerMove(e) {
     const y = e.clientY - rect.top;
 
     if (!State.dragState.active) {
+        if (window.matchMedia && window.matchMedia('(hover: none)').matches) return;
+        
         State.hoverState.x = x;
         State.hoverState.y = y;
         // Handle hovering logic
@@ -2221,7 +2225,7 @@ function render() {
         }
 
         const labelBottom = State.options.fullLabels ? [
-            { text: k, color: color },
+            { text: State.functions[k].name || k, color: color },
             { text: '(', color: getThemeColor('text') },
             { text: formatVal(inX, State.view.scaleInput), color: color },
             { text: ')', color: getThemeColor('text') },
@@ -2242,14 +2246,14 @@ function render() {
             const outH = evalFunc('h', outX);
             const compColor = shadeColor(color, 20);
             const labelHBottom = State.options.fullLabels ? [
-                { text: 'h', color: compColor },
+                { text: State.functions.h.name || 'h', color: compColor },
                 { text: '(', color: getThemeColor('text') },
-                { text: k, color: color },
+                { text: State.functions[k].name || k, color: color },
                 { text: '(', color: getThemeColor('text') },
                 { text: formatVal(inX, State.view.scaleInput), color: color },
                 { text: '))', color: getThemeColor('text') },
                 { text: ' = ', color: getThemeColor('text') },
-                { text: 'h', color: compColor },
+                { text: State.functions.h.name || 'h', color: compColor },
                 { text: '(', color: getThemeColor('text') },
                 { text: formatVal(outX, State.view.scaleF), color: color },
                 { text: ')', color: getThemeColor('text') },
