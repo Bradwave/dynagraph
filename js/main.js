@@ -3,7 +3,7 @@
 const State = {
     functions: {
         f: { enabled: true, expr: 'x + 1', color: '#1484e6', compiled: null, name: 'f', trace: false, sampling: false },
-        g: { enabled: true, expr: 'x^2 / 2', color: '#e64a19', compiled: null, name: 'g', trace: false, sampling: false },
+        g: { enabled: true, expr: 'x^2 / 2', color: '#d81b60', compiled: null, name: 'g', trace: false, sampling: false },
         h: { enabled: false, expr: 'sin(x)', color: '#80e535', compiled: null, name: 'h' } // composition
     },
     // Harmonious predefined palette
