@@ -1111,26 +1111,28 @@ function handleCartesianMove(e) {
                 State.inputs.g = newLogicX;
             }
 
-            if (State.functions[targetKey].trace) {
-                const k = targetKey;
-                const res = evalFunc(k, newLogicX);
-                const traces = State.traces[k];
-                const lastTrace = traces[traces.length - 1];
+            const keysToTrace = State.linkInputs ? ['f', 'g'] : [targetKey];
+            keysToTrace.forEach(k => {
+                if (State.functions[k].enabled && State.functions[k].trace) {
+                    const res = evalFunc(k, newLogicX);
+                    const traces = State.traces[k];
+                    const lastTrace = traces[traces.length - 1];
 
-                const pxIn = logicXToPx(newLogicX, State.view.scaleInput, State.view.offsetIn);
-                const lastPxIn = lastTrace ? logicXToPx(lastTrace.in, State.view.scaleInput, State.view.offsetIn) : -999;
+                    const pxIn = logicXToPx(newLogicX, State.view.scaleInput, State.view.offsetIn);
+                    const lastPxIn = lastTrace ? logicXToPx(lastTrace.in, State.view.scaleInput, State.view.offsetIn) : -999;
 
-                if (!lastTrace || Math.abs(pxIn - lastPxIn) > 8) {
-                    traces.push({ in: newLogicX, out: res });
-                    if (traces.length > 200) traces.shift();
+                    if (!lastTrace || Math.abs(pxIn - lastPxIn) > 8) {
+                        traces.push({ in: newLogicX, out: res });
+                        if (traces.length > 200) traces.shift();
 
-                    if (State.functions.h.enabled) {
-                        const resH = evalFunc('h', res);
-                        State.traces[`h_${k}`].push({ in: res, out: resH });
-                        if (State.traces[`h_${k}`].length > 200) State.traces[`h_${k}`].shift();
+                        if (State.functions.h.enabled) {
+                            const resH = evalFunc('h', res);
+                            State.traces[`h_${k}`].push({ in: res, out: resH });
+                            if (State.traces[`h_${k}`].length > 200) State.traces[`h_${k}`].shift();
+                        }
                     }
                 }
-            }
+            });
         } else if (State.cartDragState.type === 'resize') {
             let newW = State.cartDragState.startW;
             let newH = State.cartDragState.startH;
@@ -1509,26 +1511,28 @@ function handlePointerMove(e) {
         }
 
         // Add trace point
-        if (State.functions[State.dragState.target].trace) {
-            const k = State.dragState.target;
-            const res = evalFunc(k, newLogicX);
-            const traces = State.traces[k];
-            const lastTrace = traces[traces.length - 1];
+        const keysToTrace = State.linkInputs ? ['f', 'g'] : [State.dragState.target];
+        keysToTrace.forEach(k => {
+            if (State.functions[k].enabled && State.functions[k].trace) {
+                const res = evalFunc(k, newLogicX);
+                const traces = State.traces[k];
+                const lastTrace = traces[traces.length - 1];
 
-            const pxIn = logicXToPx(newLogicX, State.view.scaleInput, State.view.offsetIn);
-            const lastPxIn = lastTrace ? logicXToPx(lastTrace.in, State.view.scaleInput, State.view.offsetIn) : -999;
+                const pxIn = logicXToPx(newLogicX, State.view.scaleInput, State.view.offsetIn);
+                const lastPxIn = lastTrace ? logicXToPx(lastTrace.in, State.view.scaleInput, State.view.offsetIn) : -999;
 
-            if (!lastTrace || Math.abs(pxIn - lastPxIn) > 8) {
-                traces.push({ in: newLogicX, out: res });
-                if (traces.length > 200) traces.shift();
+                if (!lastTrace || Math.abs(pxIn - lastPxIn) > 8) {
+                    traces.push({ in: newLogicX, out: res });
+                    if (traces.length > 200) traces.shift();
 
-                if (State.functions.h.enabled) {
-                    const resH = evalFunc('h', res);
-                    State.traces[`h_${k}`].push({ in: res, out: resH });
-                    if (State.traces[`h_${k}`].length > 200) State.traces[`h_${k}`].shift();
+                    if (State.functions.h.enabled) {
+                        const resH = evalFunc('h', res);
+                        State.traces[`h_${k}`].push({ in: res, out: resH });
+                        if (State.traces[`h_${k}`].length > 200) State.traces[`h_${k}`].shift();
+                    }
                 }
             }
-        }
+        });
     } else if (State.dragState.axisTarget === 'pan') {
         const dx = x - State.dragState.startX;
         if (State.dragState.panTargetAxes.includes('in')) State.view.offsetIn = State.dragState.startOffsetIn + dx;
