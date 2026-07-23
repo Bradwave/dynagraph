@@ -846,6 +846,7 @@ hr {
         align-items: center;
         gap: 10px;
         top: 10px;
+        padding: 0 10px;
     }
     .cartesian-box {
         width: calc(var(--cart-w, 220px) * 0.65);

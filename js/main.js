@@ -74,6 +74,9 @@ const State = {
         startX: 0, startY: 0, startW: 0, startH: 0,
         startScaleX: 0, startScaleY: 0
     },
+    cartPinchState: {
+        active: false
+    },
     pinchState: {
         active: false,
         initialDist: 0,
@@ -930,6 +933,9 @@ function setupCanvasInteractions() {
         window.addEventListener('mousemove', handleCartesianMove);
         window.addEventListener('mouseup', handleCartesianUp);
         cartContainer.addEventListener('dblclick', handleCartesianDblClick);
+        cartContainer.addEventListener('touchstart', handleCartesianTouchDown, { passive: false });
+        window.addEventListener('touchmove', handleCartesianTouchMove, { passive: false });
+        window.addEventListener('touchend', handleCartesianTouchUp);
     }
     window.addEventListener('mousemove', handlePointerMove);
     window.addEventListener('mouseup', handlePointerUp);
@@ -1370,6 +1376,121 @@ function handleCartesianDblClick(e) {
     }
 }
 
+function handleCartesianTouchDown(e) {
+    if (!State.options.cartesianMode) return;
+    if (e.touches.length === 1) {
+        e.clientX = e.touches[0].clientX;
+        e.clientY = e.touches[0].clientY;
+        e.button = 0;
+        e.shiftKey = State.options.dragPanActive;
+        handleCartesianDown(e);
+    } else if (e.touches.length === 2) {
+        // Cancel any lingering 1-finger drag to prevent snaps when fingers lift
+        State.cartDragState.active = false;
+        
+        e.preventDefault();
+        e.stopPropagation();
+
+        const box = e.target.closest('.cartesian-box');
+        if (!box) return;
+
+        const isFg = box.id === 'cartesian-box-fg';
+
+        const t1 = e.touches[0];
+        const t2 = e.touches[1];
+        const dx = t2.clientX - t1.clientX;
+        const dy = t2.clientY - t1.clientY;
+
+        State.cartPinchState.active = true;
+        State.cartPinchState.box = box.id;
+        State.cartPinchState.initialDistX = Math.abs(dx);
+        State.cartPinchState.initialDistY = Math.abs(dy);
+        
+        State.cartPinchState.initialScaleX = State.view[isFg ? 'scaleInput' : 'scaleF'];
+        State.cartPinchState.initialScaleY = State.view[isFg ? 'scaleF' : 'scaleH'];
+        State.cartPinchState.initialOffsetX = State.view[isFg ? 'offsetIn' : 'offsetOut'];
+        State.cartPinchState.initialOffsetY = State.view[isFg ? 'offsetOut' : 'offsetComp'];
+
+        const rect = box.getBoundingClientRect();
+        State.cartPinchState.centerX = ((t1.clientX + t2.clientX) / 2) - rect.left;
+        State.cartPinchState.centerY = ((t1.clientY + t2.clientY) / 2) - rect.top;
+    }
+}
+
+function handleCartesianTouchMove(e) {
+    if (!State.options.cartesianMode) return;
+    
+    if (e.touches.length === 1) {
+        e.clientX = e.touches[0].clientX;
+        e.clientY = e.touches[0].clientY;
+        e.shiftKey = State.options.dragPanActive;
+        handleCartesianMove(e);
+    } else if (State.cartPinchState.active && e.touches.length === 2) {
+        e.preventDefault();
+        e.stopPropagation();
+
+        const box = document.getElementById(State.cartPinchState.box);
+        if (!box) return;
+        const isFg = box.id === 'cartesian-box-fg';
+        
+        const scaleKeyX = isFg ? 'scaleInput' : 'scaleF';
+        const offsetKeyX = isFg ? 'offsetIn' : 'offsetOut';
+        const scaleKeyY = isFg ? 'scaleF' : 'scaleH';
+        const offsetKeyY = isFg ? 'offsetOut' : 'offsetComp';
+
+        const t1 = e.touches[0];
+        const t2 = e.touches[1];
+        const dx = Math.abs(t2.clientX - t1.clientX);
+        const dy = Math.abs(t2.clientY - t1.clientY);
+
+        // Calculate pinch direction to determine scaling axes
+        const isHorizontal = dx > dy * 1.5;
+        const isVertical = dy > dx * 1.5;
+        const scaleBoth = !isHorizontal && !isVertical;
+
+        const ratioX = State.cartPinchState.initialDistX > 0 ? dx / State.cartPinchState.initialDistX : 1;
+        const ratioY = State.cartPinchState.initialDistY > 0 ? dy / State.cartPinchState.initialDistY : 1;
+        const uniformRatio = Math.max(ratioX, ratioY); // fallback for diagonal
+
+        let rX = (isHorizontal || scaleBoth) ? (scaleBoth ? uniformRatio : ratioX) : 1;
+        let rY = (isVertical || scaleBoth) ? (scaleBoth ? uniformRatio : ratioY) : 1;
+
+        const startScaleX = State.cartPinchState.initialScaleX;
+        const startOffsetX = State.cartPinchState.initialOffsetX;
+        const startScaleY = State.cartPinchState.initialScaleY;
+        const startOffsetY = State.cartPinchState.initialOffsetY;
+
+        const w2 = box.clientWidth / 2;
+        const h2 = box.clientHeight / 2;
+
+        const logicX = (State.cartPinchState.centerX - w2 - startOffsetX) / startScaleX;
+        const logicY = (h2 - State.cartPinchState.centerY - startOffsetY) / startScaleY;
+
+        let newScaleX = startScaleX * rX;
+        let newScaleY = startScaleY * rY;
+
+        if (newScaleX < 1e-15) newScaleX = 1e-15;
+        if (newScaleX > 1e15) newScaleX = 1e15;
+        if (newScaleY < 1e-15) newScaleY = 1e-15;
+        if (newScaleY > 1e15) newScaleY = 1e15;
+
+        State.view[scaleKeyX] = newScaleX;
+        State.view[offsetKeyX] = State.cartPinchState.centerX - w2 - logicX * newScaleX;
+
+        State.view[scaleKeyY] = newScaleY;
+        State.view[offsetKeyY] = h2 - State.cartPinchState.centerY - logicY * newScaleY;
+    }
+}
+
+function handleCartesianTouchUp(e) {
+    if (e.touches.length < 2) {
+        State.cartPinchState.active = false;
+    }
+    if (e.touches.length === 0) {
+        handleCartesianUp(e);
+    }
+}
+
 // Interaction Handlers (Simplified for Plan implementation)
 function handlePointerDown(e) {
     if (e.button !== 0) return; // Left click only
@@ -1719,6 +1840,7 @@ function handleTouchDown(e) {
         e.shiftKey = false;
         handlePointerDown(e);
     } else if (e.touches.length === 2) {
+        State.dragState.active = false; // Cancel any 1-finger drag
         e.preventDefault();
         const rect = canvas.getBoundingClientRect();
         const t1 = e.touches[0];
@@ -1869,6 +1991,11 @@ function handleTouchUp(e) {
     if (e.touches.length < 2) {
         State.pinchState.active = false;
         State.pinchState.axisTarget = null;
+    }
+    if (e.touches.length === 0) {
+        State.hoverState.target = null;
+        State.hoverState.axisTarget = null;
+        State.hoverState.spacingTarget = null;
     }
 }
 
