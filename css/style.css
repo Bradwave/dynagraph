@@ -216,7 +216,7 @@ canvas {
 }
 
 @keyframes flow-input {
-    0% { transform: translateX(0); opacity: 0.4; }
+    0% { transform: translateX(0); opacity: 0.75; }
     50% { transform: translateX(25px); opacity: 0; }
     100% { transform: translateX(25px); opacity: 0; }
 }
@@ -224,7 +224,7 @@ canvas {
 @keyframes flow-output {
     0% { transform: translateX(-25px); opacity: 0; }
     50% { transform: translateX(-25px); opacity: 0; }
-    100% { transform: translateX(0); opacity: 0.4; }
+    100% { transform: translateX(0); opacity: 0.75; }
 }
 
 body.animations-enabled .func-live-val.left::after,
@@ -348,10 +348,14 @@ body.animations-enabled .anim-target-out::after {
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 32px;
-    height: 32px;
+    width: 40px;
+    height: 40px;
     border-radius: 8px;
     transition: all 0.2s;
+}
+.func-controls .icon-btn {
+    width: 32px;
+    height: 32px;
 }
 .icon-btn:hover {
     background: var(--color-bg-icon-hover);
@@ -362,9 +366,41 @@ body.animations-enabled .anim-target-out::after {
     color: var(--color-btn-active-text);
 }
 
+/* Segmented Control */
+.segmented-control {
+    display: flex;
+    background: var(--color-bg-icon);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+}
+.segmented-btn {
+    flex: 1;
+    background: transparent;
+    border: none;
+    padding: 6px 0;
+    cursor: pointer;
+    color: var(--color-text-muted);
+    transition: all 0.2s;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+.segmented-btn:hover {
+    background: var(--color-bg-icon-hover);
+    color: var(--color-text-main);
+}
+.segmented-btn.active {
+    background: var(--color-btn-active);
+    color: var(--color-btn-active-text);
+}
+
+/* SVG Icon */
+.svg-icon {
+    width: 20px;
+    height: 20px;
+}
+
 .visibility-btn {
-    width: 32px;
-    height: 32px;
     background: transparent;
     border-radius: 50%;
 }
@@ -457,7 +493,7 @@ body.dark-mode #settings-menu {
     display: flex;
     flex-direction: column;
     gap: 8px;
-    margin-bottom: 12px;
+    margin-bottom: 20px;
 }
 .control-group-row {
     flex-direction: row;
@@ -561,8 +597,8 @@ input:checked + .slider:before { transform: translateX(16px); }
     color: var(--color-accent);
 }
 .small-btn {
-    padding: 6px;
-    font-size: 0.8rem;
+    padding: 8px;
+    font-size: 0.95rem;
 }
 
 hr {

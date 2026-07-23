@@ -235,13 +235,41 @@ function updateUIFromState() {
         else dragPanBtn.classList.remove('active');
     }
 
-    const cartToggle = document.getElementById('cartesian-mode-toggle');
-    if (cartToggle) {
-        cartToggle.checked = State.options.cartesianMode;
+    const btnDark = document.getElementById('btn-toggle-dark');
+    if (btnDark) {
+        btnDark.classList.toggle('active', State.options.darkMode);
+        const iconSpan = btnDark.querySelector('.material-symbols-outlined');
+        if (iconSpan) iconSpan.textContent = State.options.darkMode ? 'dark_mode' : 'light_mode';
+    }
+    
+    const btnAnim = document.getElementById('btn-toggle-anim');
+    if (btnAnim) btnAnim.classList.toggle('active', State.options.animations);
+    
+    const btnCart = document.getElementById('btn-toggle-cartesian');
+    if (btnCart) btnCart.classList.toggle('active', State.options.cartesianMode);
+    
+    const btnLabels = document.getElementById('btn-toggle-labels');
+    if (btnLabels) btnLabels.classList.toggle('active', State.options.fullLabels);
+
+    const compOptions = document.getElementById('composition-options');
+    if (compOptions) {
+        if (State.functions.h.enabled) {
+            compOptions.style.opacity = '1';
+            compOptions.style.pointerEvents = 'auto';
+        } else {
+            compOptions.style.opacity = '0.5';
+            compOptions.style.pointerEvents = 'none';
+        }
     }
 
-    document.getElementById('composition-options').style.display = State.functions.h.enabled ? 'flex' : 'none';
-    document.getElementById('comp-connection-type').value = State.options.compConnection;
+    const compBtns = document.querySelectorAll('#comp-connection-type .segmented-btn');
+    compBtns.forEach(btn => {
+        if (btn.getAttribute('data-val') === State.options.compConnection) {
+            btn.classList.add('active');
+        } else {
+            btn.classList.remove('active');
+        }
+    });
     document.getElementById('sampling-density').value = State.options.samplingDensity;
 
     applyCartesianDimensions();
@@ -457,36 +485,38 @@ function initUI() {
         });
     }
 
-    const darkModeToggle = document.getElementById('dark-mode-toggle');
-    if (darkModeToggle) {
-        darkModeToggle.checked = State.options.darkMode;
-        darkModeToggle.addEventListener('change', (e) => {
-            State.options.darkMode = e.target.checked;
-            if (State.options.darkMode) {
-                document.body.classList.add('dark-mode');
-            } else {
-                document.body.classList.remove('dark-mode');
-            }
+    const btnDark = document.getElementById('btn-toggle-dark');
+    if (btnDark) {
+        btnDark.addEventListener('click', () => {
+            State.options.darkMode = !State.options.darkMode;
+            if (State.options.darkMode) document.body.classList.add('dark-mode');
+            else document.body.classList.remove('dark-mode');
+            btnDark.classList.toggle('active', State.options.darkMode);
+            const iconSpan = btnDark.querySelector('.material-symbols-outlined');
+            if (iconSpan) iconSpan.textContent = State.options.darkMode ? 'dark_mode' : 'light_mode';
             render();
             scheduleSave();
         });
     }
 
-    const animToggle = document.getElementById('animations-toggle');
-    if (animToggle) {
-        animToggle.checked = State.options.animations;
-        animToggle.addEventListener('change', (e) => {
-            State.options.animations = e.target.checked;
+    const btnAnim = document.getElementById('btn-toggle-anim');
+    if (btnAnim) {
+        btnAnim.addEventListener('click', () => {
+            State.options.animations = !State.options.animations;
             document.body.classList.toggle('animations-enabled', State.options.animations);
+            btnAnim.classList.toggle('active', State.options.animations);
             scheduleSave();
         });
     }
 
-    const fullLabelsToggle = document.getElementById('full-labels-toggle');
-    if (fullLabelsToggle) {
-        fullLabelsToggle.checked = State.options.fullLabels;
-        fullLabelsToggle.addEventListener('change', (e) => {
-            State.options.fullLabels = e.target.checked;
+    const btnLabels = document.getElementById('btn-toggle-labels');
+    if (btnLabels) {
+        btnLabels.addEventListener('click', () => {
+            State.options.fullLabels = !State.options.fullLabels;
+            btnLabels.classList.toggle('active', State.options.fullLabels);
+            updateUIFromState();
+            render();
+            scheduleSave();
         });
     }
 
@@ -628,8 +658,16 @@ function initUI() {
     }
 
     // Floating Menu Inputs
-    document.getElementById('comp-connection-type').addEventListener('change', (e) => {
-        State.options.compConnection = e.target.value;
+    const compBtns = document.querySelectorAll('#comp-connection-type .segmented-btn');
+    compBtns.forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            const currentBtn = e.currentTarget;
+            State.options.compConnection = currentBtn.getAttribute('data-val');
+            compBtns.forEach(b => b.classList.remove('active'));
+            currentBtn.classList.add('active');
+            render();
+            scheduleSave();
+        });
     });
 
     const densitySlider = document.getElementById('sampling-density');
@@ -643,15 +681,16 @@ function initUI() {
     }
 
     // Cartesian Mode Toggle
-    const cartToggle = document.getElementById('cartesian-mode-toggle');
+    const cartToggleBtn = document.getElementById('btn-toggle-cartesian');
     const cartContainer = document.getElementById('cartesian-container');
-    if (cartToggle) {
+    if (cartToggleBtn) {
         if (State.options.cartesianMode && cartContainer) {
             cartContainer.classList.remove('hidden');
         }
 
-        cartToggle.addEventListener('change', (e) => {
-            State.options.cartesianMode = e.target.checked;
+        cartToggleBtn.addEventListener('click', () => {
+            State.options.cartesianMode = !State.options.cartesianMode;
+            cartToggleBtn.classList.toggle('active', State.options.cartesianMode);
 
             const sizeGroup = document.getElementById('cartesian-size-group');
             if (sizeGroup) {
@@ -667,7 +706,8 @@ function initUI() {
                     cartContainer.classList.add('hidden');
                 }
             }
-            updateUIFromState();
+            render();
+            scheduleSave();
         });
     }
 
@@ -2113,12 +2153,17 @@ function render() {
             isHovered = true;
         }
 
+        const conn = State.options.compConnection;
+        const isCompEnabled = State.functions.h.enabled;
+        const show12 = !isCompEnabled || (conn === '2_to_3' || conn === 'both');
+
         drawDynagraphPair(inputX, outX, y1, y2, scaleIn, scaleOut, State.view.offsetIn, State.view.offsetOut, color, true, false, {
             labelTop, labelBottom, labelsToDraw, splitMode,
             anchorIn: labelTopAnchor, labelOffsetIn: labelTopOffset,
             anchorOut: labelBottomAnchor, labelOffsetOut: labelBottomOffset,
             isHovered: isHovered,
-            labelColor: labelColor
+            labelColor: labelColor,
+            skipLine: !show12
         });
 
         if (State.functions.h.enabled && isNaN(outX) === false) {
@@ -2159,10 +2204,27 @@ function render() {
 
             const labelHTop = null; // Prevent double rendering since f/g already draws bottom label
             const labelHBottom = positions[key].labelHBottom;
-            drawDynagraphPair(outX, outH, y2, y3, scaleOut, scaleH, State.view.offsetOut, State.view.offsetComp, compColor, true, true, {
-                labelTop: labelHTop, labelBottom: labelHBottom, labelsToDraw, isHovered, parentColor: color,
-                anchorOut: labelHBottomAnchor, labelOffsetOut: labelHBottomOffset
-            });
+            
+            const conn = State.options.compConnection;
+            const show23 = (conn === '2_to_3' || conn === 'both');
+            const show13 = (conn === '1_to_3' || conn === 'both');
+
+            if (show23) {
+                drawDynagraphPair(outX, outH, y2, y3, scaleOut, scaleH, State.view.offsetOut, State.view.offsetComp, compColor, true, true, {
+                    labelTop: labelHTop, labelBottom: labelHBottom, labelsToDraw, isHovered, parentColor: color,
+                    anchorOut: labelHBottomAnchor, labelOffsetOut: labelHBottomOffset
+                });
+            }
+            if (show13) {
+                const passLabels = !show23;
+                drawDynagraphPair(inputX, outH, y1, y3, scaleIn, scaleH, State.view.offsetIn, State.view.offsetComp, passLabels ? compColor : color, true, true, {
+                    labelBottom: passLabels ? labelHBottom : null,
+                    labelsToDraw: passLabels ? labelsToDraw : null,
+                    isHovered, parentColor: color,
+                    anchorOut: labelHBottomAnchor, labelOffsetOut: labelHBottomOffset,
+                    skipInputPoint: true
+                });
+            }
         }
     });
 
@@ -2425,18 +2487,20 @@ function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, offsetI
     ctx.lineWidth = isMain ? 2 : 1;
     ctx.globalAlpha = (isMain ? 1.0 : 0.4) * baseAlpha;
 
-    if (isMain) {
-        // Connect from center to center
-        ctx.beginPath();
-        ctx.moveTo(pxIn, y1);
-        ctx.lineTo(pxOut, y2);
-        ctx.stroke();
-    } else {
-        // For sampling/tracing, just a simple line
-        ctx.beginPath();
-        ctx.moveTo(pxIn, y1);
-        ctx.lineTo(pxOut, y2);
-        ctx.stroke();
+    if (!opts.skipLine) {
+        if (isMain) {
+            // Connect from center to center
+            ctx.beginPath();
+            ctx.moveTo(pxIn, y1);
+            ctx.lineTo(pxOut, y2);
+            ctx.stroke();
+        } else {
+            // For sampling/tracing, just a simple line
+            ctx.beginPath();
+            ctx.moveTo(pxIn, y1);
+            ctx.lineTo(pxOut, y2);
+            ctx.stroke();
+        }
     }
 
     // Draw Input point outline
@@ -2460,7 +2524,8 @@ function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, offsetI
     }
 
     // Draw Input point
-    if (isComp && parentColor) {
+    if (!opts.skipInputPoint) {
+        if (isComp && parentColor) {
         ctx.globalAlpha = (isMain ? 1.0 : 0.5) * baseAlpha;
 
         // Top half
@@ -2493,7 +2558,8 @@ function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, offsetI
         } else {
             ctx.arc(pxIn, y1, radius, 0, Math.PI * 2);
         }
-        ctx.fill();
+            ctx.fill();
+        }
     }
 
     // Output point
@@ -2518,19 +2584,21 @@ function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, offsetI
             ctx.stroke();
 
             // Draw arrow head ON TOP of output circle and outline
-            const angle = Math.atan2(y2 - y1, pxOut - pxIn);
-            const tipX = pxOut - (radius + 2) * Math.cos(angle);
-            const tipY = y2 - (radius + 2) * Math.sin(angle);
+            if (!opts.skipLine) {
+                const angle = Math.atan2(y2 - y1, pxOut - pxIn);
+                const tipX = pxOut - (radius + 2) * Math.cos(angle);
+                const tipY = y2 - (radius + 2) * Math.sin(angle);
 
-            const headlen = 10;
-            ctx.fillStyle = color;
-            ctx.globalAlpha = 1.0;
-            ctx.beginPath();
-            ctx.moveTo(tipX, tipY);
-            ctx.lineTo(tipX - headlen * Math.cos(angle - Math.PI / 6), tipY - headlen * Math.sin(angle - Math.PI / 6));
-            ctx.lineTo(tipX - headlen * Math.cos(angle + Math.PI / 6), tipY - headlen * Math.sin(angle + Math.PI / 6));
-            ctx.lineTo(tipX, tipY);
-            ctx.fill();
+                const headlen = 10;
+                ctx.fillStyle = color;
+                ctx.globalAlpha = 1.0;
+                ctx.beginPath();
+                ctx.moveTo(tipX, tipY);
+                ctx.lineTo(tipX - headlen * Math.cos(angle - Math.PI / 6), tipY - headlen * Math.sin(angle - Math.PI / 6));
+                ctx.lineTo(tipX - headlen * Math.cos(angle + Math.PI / 6), tipY - headlen * Math.sin(angle + Math.PI / 6));
+                ctx.lineTo(tipX, tipY);
+                ctx.fill();
+            }
         }
     }
 
@@ -2572,7 +2640,8 @@ function drawSamples(key, currentX, y1, y2, y3, scaleIn, scaleOut, scaleH, color
         const out = evalFunc(key, evalX);
         if (isNaN(out) && skipRate > 1 && i % skipRate !== 0) continue;
 
-        drawDynagraphPair(x, out, y1, y2, scaleIn, scaleOut, offsetIn, offsetOut, color, false);
+        const show12 = !isCompEnabled || (conn === '2_to_3' || conn === 'both');
+        drawDynagraphPair(x, out, y1, y2, scaleIn, scaleOut, offsetIn, offsetOut, color, false, false, { skipLine: !show12 });
 
         // draw h sample if enabled
         if (isCompEnabled && key !== 'h' && !isNaN(out)) {
@@ -2602,7 +2671,8 @@ function drawTraces(traceArray, y1, y2, y3, scaleIn, scaleOut, scaleH, color, co
 
         const alpha = 0.8 * (idx / (traceArray.length - 1 || 1));
 
-        drawDynagraphPair(pt.in, pt.out, y1, y2, scaleIn, scaleOut, offIn, offOut, key.startsWith('h_') ? compColor : color, false, false, { customAlpha: alpha });
+        const show12 = !isCompEnabled || (conn === '2_to_3' || conn === 'both');
+        drawDynagraphPair(pt.in, pt.out, y1, y2, scaleIn, scaleOut, offIn, offOut, key.startsWith('h_') ? compColor : color, false, false, { customAlpha: alpha, skipLine: !show12 });
 
         if (isCompEnabled && !key.startsWith('h_')) {
             const outH = evalFunc('h', pt.out);

@@ -178,20 +178,31 @@
 
         <!-- Floating Settings Menu -->
         <div id="settings-menu" class="floating-menu hidden">
-            <div class="control-group">
-                <div class="control-label">Sampling Density</div>
-                <input type="range" id="sampling-density" min="0.1" max="30" value="10" step="0.1">
+            <!-- Row 1: Quick Actions -->
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+                <button id="btn-toggle-cartesian" class="icon-btn square-btn" title="Toggle Cartesian Mode">
+                    <span class="material-symbols-outlined">grid_on</span>
+                </button>
+                <button id="btn-toggle-labels" class="icon-btn square-btn active" title="Toggle Full Labels">
+                    <span class="material-symbols-outlined">function</span>
+                </button>
+
+                <div style="width: 1px; height: 32px; background-color: var(--color-border); margin: 0 4px;"></div>
+
+                <button id="btn-toggle-anim" class="icon-btn square-btn" title="Toggle Animations">
+                    <span class="material-symbols-outlined">motion_mode</span>
+                </button>
+                <button id="btn-toggle-dark" class="icon-btn square-btn" title="Toggle Dark Mode">
+                    <span class="material-symbols-outlined">light_mode</span>
+                </button>
             </div>
-            <div class="control-group control-group-row">
-                <div class="control-label" style="margin-bottom: 0;">Cartesian Mode</div>
-                <label class="switch" style="margin-top: 0;">
-                    <input type="checkbox" id="cartesian-mode-toggle">
-                    <span class="slider round"></span>
-                </label>
-            </div>
+
+            <!-- Row 2: Cartesian Size -->
             <div class="control-group" id="cartesian-size-group">
                 <div class="control-label" style="display: flex; justify-content: space-between; align-items: center;">
-                    <span>Cartesian Size</span>
+                    <div style="display: flex; align-items: center; gap: 6px;">
+                        <span class="material-symbols-outlined" style="font-size: 18px;">grid_on</span> Cartesian size
+                    </div>
                     <button class="icon-btn" id="btn-reset-cart-size" title="Restore Original Size"
                         style="display: none; padding: 2px;">
                         <span class="material-symbols-outlined" style="font-size: 16px;">refresh</span>
@@ -199,43 +210,64 @@
                 </div>
                 <input type="range" id="cartesian-size" min="100" max="400" value="220" step="1">
             </div>
-            <div class="control-group control-group-row">
-                <div class="control-label" style="margin-bottom: 0;">Dark Mode</div>
-                <label class="switch" style="margin-top: 0;">
-                    <input type="checkbox" id="dark-mode-toggle">
-                    <span class="slider round"></span>
-                </label>
+
+            <!-- Row 3: Sampling Density -->
+            <div class="control-group">
+                <div class="control-label" style="display: flex; align-items: center; gap: 6px;">
+                    <span class="material-symbols-outlined" style="font-size: 18px;">more_horiz</span> Sampling density
+                </div>
+                <input type="range" id="sampling-density" min="0.1" max="30" value="10" step="0.1">
             </div>
-            <div class="control-group control-group-row">
-                <div class="control-label" style="margin-bottom: 0;">Animations</div>
-                <label class="switch" style="margin-top: 0;">
-                    <input type="checkbox" id="animations-toggle">
-                    <span class="slider round"></span>
-                </label>
-            </div>
-            <div class="control-group control-group-row">
-                <div class="control-label" style="margin-bottom: 0;">Show Full Labels</div>
-                <label class="switch" style="margin-top: 0;">
-                    <input type="checkbox" id="full-labels-toggle" checked>
-                    <span class="slider round"></span>
-                </label>
-            </div>
-            <div class="control-group" id="composition-options" style="display: none;">
-                <div class="control-label">Connection arrows:</div>
-                <select id="comp-connection-type" class="styled-select">
-                    <option value="2_to_3">2nd to 3rd axis (Default)</option>
-                    <option value="1_to_3">1st to 3rd axis directly</option>
-                    <option value="both">Show both</option>
-                </select>
+
+            <!-- Row 4: Connection Arrows -->
+            <div class="control-group" id="composition-options" style="transition: opacity 0.3s;">
+                <div class="control-label">Input-output connections</div>
+                <div class="segmented-control" id="comp-connection-type">
+                    <button class="segmented-btn active" data-val="2_to_3" title="2nd to 3rd axis">
+                        <svg class="svg-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="12" cy="5" r="2.5" />
+                            <circle cx="19" cy="12" r="2.5" />
+                            <circle cx="5" cy="19" r="2.5" />
+                            <line x1="13.77" y1="6.77" x2="17.23" y2="10.23" />
+                            <line x1="16.77" y1="13.12" x2="7.23" y2="17.88" />
+                        </svg>
+                    </button>
+                    <button class="segmented-btn" data-val="1_to_3" title="1st to 3rd axis directly">
+                        <svg class="svg-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="12" cy="5" r="2.5" />
+                            <circle cx="19" cy="12" r="2.5" />
+                            <circle cx="5" cy="19" r="2.5" />
+                            <line x1="10.88" y1="7.24" x2="6.12" y2="16.77" />
+                        </svg>
+                    </button>
+                    <button class="segmented-btn" data-val="both" title="Show both">
+                        <svg class="svg-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="12" cy="5" r="2.5" />
+                            <circle cx="19" cy="12" r="2.5" />
+                            <circle cx="5" cy="19" r="2.5" />
+                            <line x1="13.77" y1="6.77" x2="17.23" y2="10.23" />
+                            <line x1="16.77" y1="13.12" x2="7.23" y2="17.88" />
+                            <line x1="10.88" y1="7.24" x2="6.12" y2="16.77" />
+                        </svg>
+                    </button>
+                </div>
             </div>
             <hr>
             <div style="display: flex; gap: 10px; margin-top: 10px;">
+                <button id="show-help-btn" class="secondary-btn small-btn"
+                    style="flex: 0 0 40px; padding: 0; display: flex; justify-content: center; align-items: center;"
+                    title="Show hints">
+                    <span class="material-symbols-outlined" style="font-size: 20px;">info</span>
+                </button>
                 <button id="reset-view-btn" class="secondary-btn small-btn" style="flex: 1;">
-                    <span class="material-symbols-outlined" style="font-size: 16px;">center_focus_strong</span> RESET
+                    <span class="material-symbols-outlined" style="font-size: 20px;">center_focus_strong</span> RESET
                 </button>
                 <button id="clear-storage-btn" class="secondary-btn small-btn"
                     style="flex: 1; color: #e64a19; border-color: #e64a19;">
-                    <span class="material-symbols-outlined" style="font-size: 16px;">delete</span> CLEAR
+                    <span class="material-symbols-outlined" style="font-size: 20px;">delete</span> CLEAR
                 </button>
             </div>
         </div>
