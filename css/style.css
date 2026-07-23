@@ -735,11 +735,11 @@ hr {
 }
 .cartesian-box.resize-hover {
     outline: 2px solid #80e535; /* Green outline */
-    outline-offset: 1px;
+    outline-offset: 0px;
 }
 .cartesian-box.snap-hover {
     outline: 2px solid rgba(128, 229, 53, 0.5); /* Faint green outline */
-    outline-offset: 1px;
+    outline-offset: 0px;
 }
 .cartesian-box.hidden {
     display: none;

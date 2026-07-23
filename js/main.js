@@ -926,7 +926,7 @@ function getPanTarget(y) {
 
 // Cartesian Drag Handlers
 function getCartesianHoverTarget(e) {
-    if (!State.options.cartesianMode || (!e.shiftKey && !State.options.dragPanActive)) return null;
+    if (!State.options.cartesianMode) return null;
 
     let hoverBox = null;
     let hoverBoxRect = null;
@@ -952,6 +952,38 @@ function getCartesianHoverTarget(e) {
     const py = e.clientY - hoverBoxRect.top;
     const w = hoverBox.clientWidth;
     const h = hoverBox.clientHeight;
+    
+    const dynaW = canvas.clientWidth;
+    const scaleKeyX = isFg ? 'scaleInput' : 'scaleF';
+    const offsetKeyX = isFg ? 'offsetIn' : 'offsetOut';
+    const scaleKeyY = isFg ? 'scaleF' : 'scaleH';
+    const offsetKeyY = isFg ? 'offsetOut' : 'offsetComp';
+
+    const minLogicX = (0 - dynaW / 2 - State.view[offsetKeyX]) / State.view[scaleKeyX];
+    const maxLogicX = (dynaW - dynaW / 2 - State.view[offsetKeyX]) / State.view[scaleKeyX];
+    const minLogicY = (0 - dynaW / 2 - State.view[offsetKeyY]) / State.view[scaleKeyY];
+    const maxLogicY = (dynaW - dynaW / 2 - State.view[offsetKeyY]) / State.view[scaleKeyY];
+
+    const logicToPxX = (logicX, minL, maxL, wBox) => ((logicX - minL) / (maxL - minL)) * wBox;
+    const logicToPxY = (logicY, minL, maxL, hBox) => hBox - ((logicY - minL) / (maxL - minL)) * hBox;
+
+    const clamp = (v, max) => Math.max(0, Math.min(max, v));
+
+    if (isFg) {
+        if (State.functions.f.enabled) {
+            const pxF = logicToPxX(State.inputs.f, minLogicX, maxLogicX, w);
+            const pyF = clamp(logicToPxY(0, minLogicY, maxLogicY, h), h);
+            if (Math.hypot(px - pxF, py - pyF) < 12) return { type: 'input', box: hoverBox.id, target: 'f' };
+        }
+        if (State.functions.g.enabled && !State.linkInputs) {
+            const pxG = logicToPxX(State.inputs.g, minLogicX, maxLogicX, w);
+            const pyG = clamp(logicToPxY(0, minLogicY, maxLogicY, h), h);
+            if (Math.hypot(px - pxG, py - pyG) < 12) return { type: 'input', box: hoverBox.id, target: 'g' };
+        }
+    }
+
+    if (!e.shiftKey && !State.options.dragPanActive) return null;
+
     const RESIZE_MARGIN = 20;
     const AXIS_MARGIN = 8;
 
@@ -970,20 +1002,6 @@ function getCartesianHoverTarget(e) {
     }
 
     if (resizeTarget) return { type: 'resize', box: hoverBox.id, target: resizeTarget };
-
-    const dynaW = canvas.clientWidth;
-    const scaleKeyX = isFg ? 'scaleInput' : 'scaleF';
-    const offsetKeyX = isFg ? 'offsetIn' : 'offsetOut';
-    const scaleKeyY = isFg ? 'scaleF' : 'scaleH';
-    const offsetKeyY = isFg ? 'offsetOut' : 'offsetComp';
-
-    const minLogicX = (0 - dynaW / 2 - State.view[offsetKeyX]) / State.view[scaleKeyX];
-    const maxLogicX = (dynaW - dynaW / 2 - State.view[offsetKeyX]) / State.view[scaleKeyX];
-    const minLogicY = (0 - dynaW / 2 - State.view[offsetKeyY]) / State.view[scaleKeyY];
-    const maxLogicY = (dynaW - dynaW / 2 - State.view[offsetKeyY]) / State.view[scaleKeyY];
-
-    const logicToPxX = (logicX, minL, maxL, wBox) => ((logicX - minL) / (maxL - minL)) * wBox;
-    const logicToPxY = (logicY, minL, maxL, hBox) => hBox - ((logicY - minL) / (maxL - minL)) * hBox;
 
     const x0 = logicToPxX(0, minLogicX, maxLogicX, w);
     const y0 = logicToPxY(0, minLogicY, maxLogicY, h);
@@ -1007,6 +1025,35 @@ function handleCartesianDown(e) {
         }
     });
 
+    const hover = getCartesianHoverTarget(e);
+
+    if (hover) {
+        State.cartDragState.active = true;
+        State.cartDragState.type = hover.type;
+        State.cartDragState.box = hover.box;
+        State.cartDragState.target = hover.target;
+        State.cartDragState.startX = e.clientX;
+        State.cartDragState.startY = e.clientY;
+        
+        if (hover.type === 'input') {
+            document.body.style.cursor = 'grabbing';
+        }
+
+        const isFg = hover.box === 'cartesian-box-fg';
+        const boxKey = isFg ? 'fg' : 'h';
+        State.cartDragState.startW = State.cartesianDimensions[boxKey].w;
+        State.cartDragState.startH = State.cartesianDimensions[boxKey].h;
+
+        State.cartDragState.startScaleX = State.view[isFg ? 'scaleInput' : 'scaleF'];
+        State.cartDragState.startScaleY = State.view[isFg ? 'scaleF' : 'scaleH'];
+        State.cartDragState.startOffsetX = State.view[isFg ? 'offsetIn' : 'offsetOut'];
+        State.cartDragState.startOffsetY = State.view[isFg ? 'offsetOut' : 'offsetComp'];
+
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+    }
+
     if (!e.shiftKey && !State.options.dragPanActive) {
         if (hoverBox) {
             State.cartDragState.active = true;
@@ -1026,28 +1073,6 @@ function handleCartesianDown(e) {
         }
         return;
     }
-    const hover = getCartesianHoverTarget(e);
-    if (hover) {
-        State.cartDragState.active = true;
-        State.cartDragState.type = hover.type;
-        State.cartDragState.box = hover.box;
-        State.cartDragState.target = hover.target;
-        State.cartDragState.startX = e.clientX;
-        State.cartDragState.startY = e.clientY;
-
-        const isFg = hover.box === 'cartesian-box-fg';
-        const boxKey = isFg ? 'fg' : 'h';
-        State.cartDragState.startW = State.cartesianDimensions[boxKey].w;
-        State.cartDragState.startH = State.cartesianDimensions[boxKey].h;
-
-        State.cartDragState.startScaleX = State.view[isFg ? 'scaleInput' : 'scaleF'];
-        State.cartDragState.startScaleY = State.view[isFg ? 'scaleF' : 'scaleH'];
-        State.cartDragState.startOffsetX = State.view[isFg ? 'offsetIn' : 'offsetOut'];
-        State.cartDragState.startOffsetY = State.view[isFg ? 'offsetOut' : 'offsetComp'];
-
-        e.preventDefault();
-        e.stopPropagation();
-    }
 }
 
 function handleCartesianMove(e) {
@@ -1063,7 +1088,50 @@ function handleCartesianMove(e) {
         const isFg = State.cartDragState.box === 'cartesian-box-fg';
         const boxKey = isFg ? 'fg' : 'h';
 
-        if (State.cartDragState.type === 'resize') {
+        if (State.cartDragState.type === 'input') {
+            document.body.style.cursor = 'grabbing';
+            const isFg = State.cartDragState.box === 'cartesian-box-fg';
+            const scaleKeyX = isFg ? 'scaleInput' : 'scaleF';
+            const offsetKeyX = isFg ? 'offsetIn' : 'offsetOut';
+
+            const box = document.getElementById(State.cartDragState.box);
+            const rect = box.getBoundingClientRect();
+            const px = e.clientX - rect.left;
+
+            const dynaW = canvas.clientWidth;
+            const minLogicX = (0 - dynaW / 2 - State.view[offsetKeyX]) / State.view[scaleKeyX];
+            const maxLogicX = (dynaW - dynaW / 2 - State.view[offsetKeyX]) / State.view[scaleKeyX];
+            
+            const newLogicX = minLogicX + (px / box.clientWidth) * (maxLogicX - minLogicX);
+            const targetKey = State.cartDragState.target;
+            
+            State.inputs[targetKey] = newLogicX;
+            if (State.linkInputs) {
+                State.inputs.f = newLogicX;
+                State.inputs.g = newLogicX;
+            }
+
+            if (State.functions[targetKey].trace) {
+                const k = targetKey;
+                const res = evalFunc(k, newLogicX);
+                const traces = State.traces[k];
+                const lastTrace = traces[traces.length - 1];
+
+                const pxIn = logicXToPx(newLogicX, State.view.scaleInput, State.view.offsetIn);
+                const lastPxIn = lastTrace ? logicXToPx(lastTrace.in, State.view.scaleInput, State.view.offsetIn) : -999;
+
+                if (!lastTrace || Math.abs(pxIn - lastPxIn) > 8) {
+                    traces.push({ in: newLogicX, out: res });
+                    if (traces.length > 200) traces.shift();
+
+                    if (State.functions.h.enabled) {
+                        const resH = evalFunc('h', res);
+                        State.traces[`h_${k}`].push({ in: res, out: resH });
+                        if (State.traces[`h_${k}`].length > 200) State.traces[`h_${k}`].shift();
+                    }
+                }
+            }
+        } else if (State.cartDragState.type === 'resize') {
             let newW = State.cartDragState.startW;
             let newH = State.cartDragState.startH;
             const t = State.cartDragState.target;
@@ -1187,7 +1255,9 @@ function handleCartesianMove(e) {
                 document.getElementById(hover.box).classList.add('resize-hover');
             }
             let c = 'default';
-            if (hover.type === 'resize') {
+            if (hover.type === 'input') {
+                c = 'grab';
+            } else if (hover.type === 'resize') {
                 if (hover.target === 'edge-bottom') c = 'ns-resize';
                 else if (hover.target.includes('left') || hover.target.includes('right')) c = 'ew-resize';
                 if (hover.target === 'corner-bl') c = 'nesw-resize';
@@ -1198,7 +1268,10 @@ function handleCartesianMove(e) {
             }
             document.body.style.cursor = c;
         } else {
-            document.body.style.cursor = State.dragState.active || State.pinchState.active ? 'grabbing' : 'default';
+            let def = 'default';
+            if (State.cartDragState.active && State.cartDragState.type === 'input') def = 'grabbing';
+            else if (State.dragState.active || State.pinchState.active) def = 'grabbing';
+            document.body.style.cursor = def;
         }
     }
 }
@@ -2385,7 +2458,7 @@ function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, offsetI
     if (isMain && labelsToDraw) {
         labelsToDraw.push(() => {
             if (labelTop) drawLabelBox(ctx, labelTop, pxIn, y1 + labelOffsetIn, labelColor || color, anchorIn);
-            if (labelBottom) drawLabelBox(ctx, labelBottom, pxOut, y2 + labelOffsetOut, labelColor || color, anchorOut);
+            if (labelBottom) drawLabelBox(ctx, labelBottom, pxOut, y2 + labelOffsetOut, color, anchorOut);
         });
     }
 }
@@ -2666,7 +2739,7 @@ function renderCartesian() {
         ctx.closePath();
     };
 
-    const drawCartesianPoint = (ctx, logicX, logicY, minX, maxX, minY, maxY, cw, ch, color, isDashed = false, labelsToDraw = null, isComp = false, splitMode = null, labelColor = null, scaleX = null, scaleY = null) => {
+    const drawCartesianPoint = (ctx, logicX, logicY, minX, maxX, minY, maxY, cw, ch, color, isDashed = false, labelsToDraw = null, isComp = false, splitMode = null, labelColor = null, scaleX = null, scaleY = null, funcKey = null) => {
         if (isNaN(logicX)) return;
         const px = logicToPxX(logicX, minX, maxX, cw);
 
@@ -2689,6 +2762,30 @@ function renderCartesian() {
 
             ctx.setLineDash([]);
 
+            const isHovered = State.cartDragState.hover && State.cartDragState.hover.type === 'input' && State.cartDragState.hover.target === funcKey;
+            const isDragging = State.cartDragState.active && State.cartDragState.type === 'input' && State.cartDragState.target === funcKey;
+            const isActive = isHovered || isDragging;
+
+            // Draw Input point outline (Halo)
+            if (!isComp) {
+                ctx.fillStyle = color;
+                ctx.globalAlpha = isActive ? 0.4 : 0.2;
+                ctx.beginPath();
+                if (splitMode === 'left') {
+                    ctx.arc(px, y0_c, 7, Math.PI / 2, Math.PI * 1.5);
+                } else if (splitMode === 'right') {
+                    ctx.arc(px, y0_c, 7, -Math.PI / 2, Math.PI / 2);
+                } else {
+                    ctx.arc(px, y0_c, 7, 0, Math.PI * 2);
+                }
+                ctx.fill();
+
+                ctx.globalAlpha = 1.0;
+                ctx.strokeStyle = getThemeColor('halo');
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
+            }
+
             // Draw filled input point
             ctx.globalAlpha = 1.0;
             ctx.fillStyle = color;
@@ -2701,11 +2798,6 @@ function renderCartesian() {
                 ctx.arc(px, y0_c, 3.5, 0, Math.PI * 2);
             }
             ctx.fill();
-            if (!splitMode) {
-                ctx.strokeStyle = color;
-                ctx.lineWidth = 2;
-                ctx.stroke();
-            }
 
             ctx.beginPath();
             ctx.moveTo(px, y0);
@@ -2725,8 +2817,12 @@ function renderCartesian() {
             ctx.beginPath();
             ctx.arc(x0, py, 3.5, 0, Math.PI * 2);
             ctx.fill();
-            ctx.strokeStyle = color;
-            ctx.lineWidth = 2;
+
+            // Draw output point outline
+            ctx.strokeStyle = getThemeColor('halo');
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(x0, py, 4.25, 0, Math.PI * 2);
             ctx.stroke();
         } else {
             // Out of domain
@@ -2763,16 +2859,18 @@ function renderCartesian() {
 
             if (labelsToDraw) {
                 labelsToDraw.push(() => {
-                    const strX = formatVal(logicX, scaleX);
-                    ctx.font = 'bold 12px "Space Mono"';
-                    ctx.textAlign = 'center';
-                    ctx.textBaseline = 'bottom';
+                    if (splitMode !== 'left') {
+                        const strX = formatVal(logicX, scaleX);
+                        ctx.font = 'bold 12px "Space Mono"';
+                        ctx.textAlign = 'center';
+                        ctx.textBaseline = 'bottom';
 
-                    ctx.strokeStyle = getThemeColor('outline');
-                    ctx.lineWidth = 3;
-                    ctx.strokeText(strX, px, y0_c - 10);
-                    ctx.fillStyle = labelColor || color;
-                    ctx.fillText(strX, px, y0_c - 10);
+                        ctx.strokeStyle = getThemeColor('outline');
+                        ctx.lineWidth = 3;
+                        ctx.strokeText(strX, px, y0_c - 10);
+                        ctx.fillStyle = labelColor || color;
+                        ctx.fillText(strX, px, y0_c - 10);
+                    }
                 });
             }
             return;
@@ -2781,20 +2879,23 @@ function renderCartesian() {
         if (labelsToDraw) {
             labelsToDraw.push(() => {
                 const isUp = py < y0_c;
-                const strX = formatVal(logicX, scaleX);
+                
+                if (splitMode !== 'left') {
+                    const strX = formatVal(logicX, scaleX);
+                    ctx.font = 'bold 12px "Space Mono"';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = isUp ? 'top' : 'bottom';
 
-                ctx.font = 'bold 12px "Space Mono"';
-                ctx.textAlign = 'center';
-                ctx.textBaseline = isUp ? 'top' : 'bottom';
-
-                ctx.strokeStyle = getThemeColor('outline');
-                ctx.lineWidth = 3;
-                ctx.strokeText(strX, px, y0_c + (isUp ? 10 : -10));
-                ctx.fillStyle = labelColor || color;
-                ctx.fillText(strX, px, y0_c + (isUp ? 10 : -10));
+                    ctx.strokeStyle = getThemeColor('outline');
+                    ctx.lineWidth = 3;
+                    ctx.strokeText(strX, px, y0_c + (isUp ? 10 : -10));
+                    ctx.fillStyle = labelColor || color;
+                    ctx.fillText(strX, px, y0_c + (isUp ? 10 : -10));
+                }
 
                 const isRight = px > x0_c;
                 const strY = formatVal(logicY, scaleY);
+                ctx.font = 'bold 12px "Space Mono"';
                 ctx.textAlign = isRight ? 'right' : 'left';
                 ctx.textBaseline = 'middle';
 
@@ -2802,6 +2903,8 @@ function renderCartesian() {
                 if (textY < 15) textY = 15;
                 if (textY > ch - 15) textY = ch - 15;
 
+                ctx.strokeStyle = getThemeColor('outline');
+                ctx.lineWidth = 3;
                 ctx.strokeText(strY, x0_c + (isRight ? -10 : 10), textY);
                 ctx.fillStyle = color;
                 ctx.fillText(strY, x0_c + (isRight ? -10 : 10), textY);
@@ -2927,17 +3030,14 @@ function renderCartesian() {
         const inX = State.inputs[key];
         const outY = evalFunc(key, inX);
         let splitMode = null;
-        let cartLabelsParam = cartLabels;
         let labelColor = null;
         if (State.linkInputs && activeKeys.length === 2) {
             splitMode = key === 'g' ? 'left' : 'right';
-            if (key === 'g') {
-                cartLabelsParam = null;
-            } else {
+            if (key === 'f') {
                 labelColor = mixColors(State.functions.f.color, State.functions.g.color);
             }
         }
-        drawCartesianPoint(fgCtx, inX, outY, minLogicX_fg, maxLogicX_fg, minLogicY_fg, maxLogicY_fg, wFg, hFg, color, false, cartLabelsParam, false, splitMode, labelColor, State.view.scaleInput, State.view.scaleF);
+        drawCartesianPoint(fgCtx, inX, outY, minLogicX_fg, maxLogicX_fg, minLogicY_fg, maxLogicY_fg, wFg, hFg, color, false, cartLabels, false, splitMode, labelColor, State.view.scaleInput, State.view.scaleF, key);
     });
 
     if (State.functions.h.enabled) {
@@ -2946,7 +3046,7 @@ function renderCartesian() {
             const outY = evalFunc(key, inX);
             const outH = evalFunc('h', outY);
             const compColor = shadeColor(State.functions[key].color, 20);
-            drawCartesianPoint(hCtx, outY, outH, minLogicX_h, maxLogicX_h, minLogicY_h, maxLogicY_h, wH, hH, compColor, false, cartLabels, true, null, null, State.view.scaleF, State.view.scaleH);
+            drawCartesianPoint(hCtx, outY, outH, minLogicX_h, maxLogicX_h, minLogicY_h, maxLogicY_h, wH, hH, compColor, false, cartLabels, true, null, null, State.view.scaleF, State.view.scaleH, null);
         });
     }
 
