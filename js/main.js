@@ -1699,7 +1699,11 @@ function handlePointerMove(e) {
         } else if (State.hoverState.axisTarget === 'spacing') {
             canvas.style.cursor = State.hoverState.spacingTarget === 'pan' ? 'move' : 'ns-resize';
         } else if (State.hoverState.axisTarget) {
-            canvas.style.cursor = 'grab';
+            if (e.shiftKey || State.options.dragPanActive) {
+                canvas.style.cursor = 'ew-resize';
+            } else {
+                canvas.style.cursor = 'grab';
+            }
         } else {
             canvas.style.cursor = 'default';
         }
