@@ -3284,10 +3284,20 @@ function renderCartesian() {
         ctx.globalAlpha = 1.0;
     };
 
-    const drawCartSamples = (key, ctx, minX, maxX, minY, maxY, cw, ch, color, isDashed = false) => {
+    const drawCartSamples = (key, ctx, minX, maxX, minY, maxY, cw, ch, color, isDashed = false, innerKey = null, innerMin = null, innerMax = null) => {
         const density = State.options.samplingDensity;
         const pixelsPerSample = 100 / density;
-        const step = Math.max((maxX - minX) / cw * pixelsPerSample, 0.001);
+        
+        let sampleMin = minX;
+        let sampleMax = maxX;
+        let sampleCw = cw;
+        if (innerKey) {
+            sampleMin = innerMin;
+            sampleMax = innerMax;
+            sampleCw = document.getElementById('cartesian-box-fg').clientWidth;
+        }
+        
+        const step = Math.max((sampleMax - sampleMin) / sampleCw * pixelsPerSample, 0.001);
 
         const clamp = (v, max) => Math.max(0, Math.min(max, v));
         const y0_c = clamp(logicToPxY(0, minY, maxY, ch), ch);
@@ -3301,11 +3311,18 @@ function renderCartesian() {
         else if (density >= 5) skipRate = 2;
 
         let i = 0;
-        for (let x = minX; x <= maxX; x += step) {
+        for (let t = sampleMin; t <= sampleMax; t += step) {
             i++;
-            const evalX = Math.round(x * 1e7) / 1e7;
+            const evalT = Math.round(t * 1e7) / 1e7;
+            
+            let evalX = evalT;
+            if (innerKey) {
+                evalX = evalFunc(innerKey, evalT);
+                if (isNaN(evalX)) continue; // skip if inner function is undefined
+            }
+            
             const out = evalFunc(key, evalX);
-            const px = logicToPxX(x, minX, maxX, cw);
+            const px = logicToPxX(evalX, minX, maxX, cw);
             if (!isNaN(out)) {
                 const py = logicToPxY(out, minY, maxY, ch);
 
@@ -3349,7 +3366,7 @@ function renderCartesian() {
     if (State.functions.h.enabled) {
         activeKeys.forEach(key => {
             const compColor = shadeColor(State.functions[key].color, 20);
-            if (State.functions[key].sampling) drawCartSamples('h', hCtx, minLogicX_h, maxLogicX_h, minLogicY_h, maxLogicY_h, wH, hH, compColor, false);
+            if (State.functions[key].sampling) drawCartSamples('h', hCtx, minLogicX_h, maxLogicX_h, minLogicY_h, maxLogicY_h, wH, hH, compColor, false, key, minLogicX_fg, maxLogicX_fg);
             if (State.functions[key].trace) drawCartTraces(State.traces[`h_${key}`], hCtx, minLogicX_h, maxLogicX_h, minLogicY_h, maxLogicY_h, wH, hH, compColor, false);
         });
     }
