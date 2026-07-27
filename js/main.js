@@ -238,6 +238,7 @@ function updateUIFromState() {
         if (State.options.dragPanActive) dragPanBtn.classList.add('active');
         else dragPanBtn.classList.remove('active');
     }
+    document.body.classList.toggle('drag-pan-active', State.options.dragPanActive);
 
     const btnDark = document.getElementById('btn-toggle-dark');
     if (btnDark) {
@@ -420,6 +421,7 @@ function initUI() {
             State.options.dragPanActive = !State.options.dragPanActive;
             if (State.options.dragPanActive) btnDragPan.classList.add('active');
             else btnDragPan.classList.remove('active');
+            document.body.classList.toggle('drag-pan-active', State.options.dragPanActive);
             saveState();
         });
     }
@@ -1872,6 +1874,19 @@ function handleTouchDown(e) {
         State.pinchState.initialOffsetIn = State.view.offsetIn;
         State.pinchState.initialOffsetOut = State.view.offsetOut;
         State.pinchState.initialOffsetComp = State.view.offsetComp;
+        State.pinchState.initialOffsetComp = State.view.offsetComp;
+
+        const canvasCenterY = canvas.clientHeight / 2 + (State.view.offsetY || 0);
+        const numAxes = (State.functions.h.enabled && (State.functions.f.enabled || State.functions.g.enabled)) ? 3 : 2;
+        let axisY1, axisY2, axisY3;
+        if (numAxes === 2) {
+            axisY1 = canvasCenterY - State.options.dist12 / 2;
+            axisY2 = canvasCenterY + State.options.dist12 / 2;
+        } else {
+            axisY2 = canvasCenterY;
+            axisY1 = axisY2 - State.options.dist12;
+            axisY3 = axisY2 + State.options.dist23;
+        }
 
         if (Math.abs(dy) > Math.abs(dx) * 1.5) {
             // Vertical pinch (spacing)
@@ -1893,18 +1908,6 @@ function handleTouchDown(e) {
         } else {
             // Horizontal pinch (scaling)
             State.pinchState.isVertical = false;
-
-            const canvasCenterY = canvas.clientHeight / 2 + (State.view.offsetY || 0);
-            const numAxes = (State.functions.h.enabled && (State.functions.f.enabled || State.functions.g.enabled)) ? 3 : 2;
-            let axisY1, axisY2, axisY3;
-            if (numAxes === 2) {
-                axisY1 = canvasCenterY - State.options.dist12 / 2;
-                axisY2 = canvasCenterY + State.options.dist12 / 2;
-            } else {
-                axisY2 = canvasCenterY;
-                axisY1 = axisY2 - State.options.dist12;
-                axisY3 = axisY2 + State.options.dist23;
-            }
 
             const hitArea = 60; // larger hit area for fingers
             if (Math.abs(centerY - axisY2) < hitArea) {
@@ -2454,7 +2457,8 @@ function drawAxis(y, label, scale, isHovered = false, offset = 0, isScrolled = f
 
     const normalColor = State.options.darkMode ? '#aaaaaa' : '#777777';
     const scrolledColor = State.options.darkMode ? '#555555' : '#aaaaaa';
-    const axisColor = isScrolled ? scrolledColor : (isHovered ? '#80e535' : normalColor);
+    const paleGreen = 'rgba(128, 229, 53, 0.4)';
+    const axisColor = isHovered ? '#80e535' : (isScrolled ? scrolledColor : (State.options.dragPanActive ? paleGreen : normalColor));
 
     // Line
     ctx.beginPath();
@@ -2972,16 +2976,22 @@ function renderCartesian() {
         ctx.stroke();
 
         // Main Axes
-        ctx.strokeStyle = getThemeColor('grid');
+        const axisColorX = hoverX ? '#80e535' : (State.options.dragPanActive ? 'rgba(128, 229, 53, 0.4)' : getThemeColor('grid'));
+        const axisColorY = hoverY ? '#80e535' : (State.options.dragPanActive ? 'rgba(128, 229, 53, 0.4)' : getThemeColor('grid'));
+
         ctx.lineWidth = 2;
-        ctx.beginPath();
         if (0 >= minY && 0 <= maxY) {
+            ctx.beginPath();
+            ctx.strokeStyle = axisColorX;
             ctx.moveTo(0, y0); ctx.lineTo(cw, y0);
+            ctx.stroke();
         }
         if (0 >= minX && 0 <= maxX) {
+            ctx.beginPath();
+            ctx.strokeStyle = axisColorY;
             ctx.moveTo(x0, 0); ctx.lineTo(x0, ch);
+            ctx.stroke();
         }
-        ctx.stroke();
 
         // Ticks and numbers
         const clamp = (v, max) => Math.max(0, Math.min(max, v));
@@ -2991,7 +3001,7 @@ function renderCartesian() {
         ctx.font = '10px "Space Mono"';
 
         ctx.beginPath();
-        ctx.strokeStyle = hoverX ? '#80e535' : getThemeColor('grid');
+        ctx.strokeStyle = axisColorX;
         ctx.lineWidth = 1;
         for (let x = startTickX; x <= maxX; x += stepX) {
             if (Math.abs(x) < 1e-9) continue;
@@ -3012,12 +3022,12 @@ function renderCartesian() {
                 ctx.lineWidth = 3; ctx.strokeStyle = getThemeColor('outline'); ctx.strokeText(str, px, y0_c + 6);
                 ctx.fillStyle = hoverX ? '#80e535' : getThemeColor('text'); ctx.fillText(str, px, y0_c + 6);
             }
-            ctx.beginPath(); ctx.strokeStyle = hoverX ? '#80e535' : getThemeColor('grid'); ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.strokeStyle = axisColorX; ctx.lineWidth = 1;
         }
 
         ctx.stroke();
         ctx.beginPath();
-        ctx.strokeStyle = hoverY ? '#80e535' : getThemeColor('grid');
+        ctx.strokeStyle = axisColorY;
         ctx.lineWidth = 1;
 
         for (let y = startTickY; y <= maxY; y += stepY) {
@@ -3039,21 +3049,7 @@ function renderCartesian() {
                 ctx.lineWidth = 3; ctx.strokeStyle = getThemeColor('outline'); ctx.strokeText(str, x0_c - 6, py);
                 ctx.fillStyle = hoverY ? '#80e535' : getThemeColor('text'); ctx.fillText(str, x0_c - 6, py);
             }
-            ctx.beginPath(); ctx.strokeStyle = hoverY ? '#80e535' : getThemeColor('grid'); ctx.lineWidth = 1;
-        }
-        ctx.stroke();
-
-        if (hoverX || hoverY) {
-            ctx.beginPath();
-            ctx.strokeStyle = '#80e535';
-            ctx.lineWidth = 2;
-            if (hoverX && 0 >= minY && 0 <= maxY) {
-                ctx.moveTo(0, y0); ctx.lineTo(cw, y0);
-            }
-            if (hoverY && 0 >= minX && 0 <= maxX) {
-                ctx.moveTo(x0, 0); ctx.lineTo(x0, ch);
-            }
-            ctx.stroke();
+            ctx.beginPath(); ctx.strokeStyle = axisColorY; ctx.lineWidth = 1;
         }
     };
 

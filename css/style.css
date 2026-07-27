@@ -366,6 +366,14 @@ body.animations-enabled .anim-target-out::after {
     color: var(--color-btn-active-text);
 }
 
+#btn-drag-pan.active {
+    color: #80e535;
+}
+body.dark-mode #btn-drag-pan.active {
+    background: #80e535;
+    color: #0f0e15;
+}
+
 /* Segmented Control */
 .segmented-control {
     display: flex;
@@ -822,6 +830,11 @@ hr {
     position: relative;
     pointer-events: auto; /* Allow interactions with the box */
 }
+body.drag-pan-active .cartesian-box {
+    outline: 2px solid rgba(128, 229, 53, 0.4);
+    outline-offset: 0px;
+}
+body.drag-pan-active .cartesian-box.resize-hover,
 .cartesian-box.resize-hover {
     outline: 2px solid #80e535; /* Green outline */
     outline-offset: 0px;
