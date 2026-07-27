@@ -2,9 +2,9 @@
 
 const State = {
     functions: {
-        f: { enabled: true, expr: 'x + 1', color: '#1484e6', compiled: null, name: 'f', trace: false, sampling: false },
-        g: { enabled: true, expr: 'x^2 / 2', color: '#d81b60', compiled: null, name: 'g', trace: false, sampling: false },
-        h: { enabled: false, expr: 'sin(x)', color: '#80e535', compiled: null, name: 'h' } // composition
+        f: { enabled: true, expr: 'x + 1', isJS: false, jsCode: 'return x + 1;', color: '#1484e6', compiled: null, name: 'f', trace: false, sampling: false },
+        g: { enabled: true, expr: 'x^2 / 2', isJS: false, jsCode: 'return (x * x) / 2;', color: '#d81b60', compiled: null, name: 'g', trace: false, sampling: false },
+        h: { enabled: false, expr: 'sin(x)', isJS: false, jsCode: 'return Math.sin(x);', color: '#80e535', compiled: null, name: 'h' } // composition
     },
     // Harmonious predefined palette
     palette: [
@@ -20,6 +20,13 @@ const State = {
         darkMode: window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches,
         sampling: false,
         samplingDensity: 10,
+        samplingExactInterval: null,
+        samplingStartVal: null,
+        samplingEndVal: null,
+        advancedInput: false,
+        traceOpacity: 0.5,
+        sampleOpacity: 0.5,
+        traceLength: 200,
         dragPanActive: false,
         dist12: 150,
         dist23: 150,
@@ -145,9 +152,9 @@ function saveState() {
         options: State.options, view: State.view, inputs: State.inputs, linkInputs: State.linkInputs,
         cartesianDimensions: State.cartesianDimensions,
         functions: {
-            f: { enabled: State.functions.f.enabled, expr: State.functions.f.expr, color: State.functions.f.color, name: State.functions.f.name, trace: State.functions.f.trace, sampling: State.functions.f.sampling },
-            g: { enabled: State.functions.g.enabled, expr: State.functions.g.expr, color: State.functions.g.color, name: State.functions.g.name, trace: State.functions.g.trace, sampling: State.functions.g.sampling },
-            h: { enabled: State.functions.h.enabled, expr: State.functions.h.expr, color: State.functions.h.color, name: State.functions.h.name }
+            f: { enabled: State.functions.f.enabled, expr: State.functions.f.expr, color: State.functions.f.color, name: State.functions.f.name, trace: State.functions.f.trace, sampling: State.functions.f.sampling, isJS: State.functions.f.isJS, jsCode: State.functions.f.jsCode },
+            g: { enabled: State.functions.g.enabled, expr: State.functions.g.expr, color: State.functions.g.color, name: State.functions.g.name, trace: State.functions.g.trace, sampling: State.functions.g.sampling, isJS: State.functions.g.isJS, jsCode: State.functions.g.jsCode },
+            h: { enabled: State.functions.h.enabled, expr: State.functions.h.expr, color: State.functions.h.color, name: State.functions.h.name, isJS: State.functions.h.isJS, jsCode: State.functions.h.jsCode }
         }
     };
     localStorage.setItem('dynagraph_state', JSON.stringify(s));
@@ -175,7 +182,26 @@ function loadState() {
 
 function updateUIFromState() {
     ['f', 'g', 'h'].forEach(k => {
-        document.getElementById(`input-${k}`).value = State.functions[k].expr;
+        const mathInput = document.getElementById(`input-${k}`);
+        if (mathInput) {
+            if (State.functions[k].isJS) {
+                mathInput.value = '(JS)';
+                mathInput.disabled = true;
+            } else {
+                mathInput.value = State.functions[k].expr;
+                mathInput.disabled = false;
+            }
+        }
+        const codeBtn = document.getElementById(`code-${k}`);
+        if (codeBtn) {
+            if (State.options.advancedInput) {
+                codeBtn.classList.remove('hidden');
+                codeBtn.classList.toggle('active', State.functions[k].isJS);
+            } else {
+                codeBtn.classList.add('hidden');
+                codeBtn.classList.remove('active');
+            }
+        }
         const nameEl = document.getElementById(`name-${k}`);
         if (nameEl) nameEl.value = State.functions[k].name;
 
@@ -246,13 +272,13 @@ function updateUIFromState() {
         const iconSpan = btnDark.querySelector('.material-symbols-outlined');
         if (iconSpan) iconSpan.textContent = State.options.darkMode ? 'dark_mode' : 'light_mode';
     }
-    
+
     const btnAnim = document.getElementById('btn-toggle-anim');
     if (btnAnim) btnAnim.classList.toggle('active', State.options.animations);
-    
+
     const btnCart = document.getElementById('btn-toggle-cartesian');
     if (btnCart) btnCart.classList.toggle('active', State.options.cartesianMode);
-    
+
     const btnLabels = document.getElementById('btn-toggle-labels');
     if (btnLabels) btnLabels.classList.toggle('active', State.options.fullLabels);
 
@@ -406,8 +432,205 @@ function resizeCanvas() {
     }
 }
 
+function pxToLogicX_global(px, scale, offset) {
+    const canvas = document.getElementById('dynagraph-canvas');
+    if (!canvas) return 0;
+    return (px - canvas.clientWidth / 2 - offset) / scale;
+}
+
+function syncStateToLimitsUI() {
+    const dynaW = document.getElementById('dynagraph-canvas').clientWidth;
+    if (!dynaW) return;
+
+    const setVal = (id, val) => {
+        const el = document.getElementById(id);
+        if (el && document.activeElement !== el && el.value !== String(val)) {
+            el.value = val;
+        }
+    };
+
+    setVal('limit-in-min', pxToLogicX_global(0, State.view.scaleInput, State.view.offsetIn).toFixed(2));
+    setVal('limit-in-max', pxToLogicX_global(dynaW, State.view.scaleInput, State.view.offsetIn).toFixed(2));
+
+    setVal('limit-out-min', pxToLogicX_global(0, State.view.scaleF, State.view.offsetOut).toFixed(2));
+    setVal('limit-out-max', pxToLogicX_global(dynaW, State.view.scaleF, State.view.offsetOut).toFixed(2));
+
+    setVal('limit-comp-min', pxToLogicX_global(0, State.view.scaleH, State.view.offsetComp).toFixed(2));
+    setVal('limit-comp-max', pxToLogicX_global(dynaW, State.view.scaleH, State.view.offsetComp).toFixed(2));
+
+    setVal('trace-length-input', State.options.traceLength);
+    setVal('trace-opacity-slider', State.options.traceOpacity);
+    setVal('sample-opacity-slider', State.options.sampleOpacity);
+
+    setVal('sample-start-input', State.options.samplingStartVal !== null ? State.options.samplingStartVal : '');
+    setVal('sample-end-input', State.options.samplingEndVal !== null ? State.options.samplingEndVal : '');
+    setVal('sample-interval-input', State.options.samplingExactInterval !== null ? State.options.samplingExactInterval : '');
+
+    const advToggle = document.getElementById('toggle-advanced-input');
+    if (advToggle && document.activeElement !== advToggle && advToggle.checked !== State.options.advancedInput) {
+        advToggle.checked = State.options.advancedInput;
+    }
+}
+
+function applyLimitFromUI(minId, maxId, scaleKey, offsetKey) {
+    const dynaW = document.getElementById('dynagraph-canvas').clientWidth;
+    const minVal = parseFloat(document.getElementById(minId).value);
+    const maxVal = parseFloat(document.getElementById(maxId).value);
+    if (!isNaN(minVal) && !isNaN(maxVal) && maxVal > minVal) {
+        State.view[scaleKey] = dynaW / (maxVal - minVal);
+        State.view[offsetKey] = - (dynaW / 2) - minVal * State.view[scaleKey];
+    }
+}
+
+function initTuneMenu() {
+    const tuneBtn = document.getElementById('btn-tune-in-settings');
+    const advancedTuneOptions = document.getElementById('advanced-tune-options');
+
+    if (tuneBtn && advancedTuneOptions) {
+        tuneBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            advancedTuneOptions.classList.toggle('hidden');
+            const isOpen = !advancedTuneOptions.classList.contains('hidden');
+            tuneBtn.classList.toggle('active', isOpen);
+            if (isOpen) {
+                syncStateToLimitsUI();
+            }
+        });
+
+        const limitInputs = ['limit-in-min', 'limit-in-max', 'limit-out-min', 'limit-out-max', 'limit-comp-min', 'limit-comp-max'];
+        limitInputs.forEach(id => {
+            document.getElementById(id).addEventListener('change', () => {
+                applyLimitFromUI('limit-in-min', 'limit-in-max', 'scaleInput', 'offsetIn');
+                applyLimitFromUI('limit-out-min', 'limit-out-max', 'scaleF', 'offsetOut');
+                applyLimitFromUI('limit-comp-min', 'limit-comp-max', 'scaleH', 'offsetComp');
+                render();
+                scheduleSave();
+            });
+        });
+
+        document.getElementById('trace-length-input').addEventListener('change', (e) => {
+            State.options.traceLength = parseInt(e.target.value) || 200;
+            scheduleSave();
+        });
+        document.getElementById('trace-opacity-slider').addEventListener('input', (e) => {
+            State.options.traceOpacity = parseFloat(e.target.value);
+            render();
+            scheduleSave();
+        });
+        document.getElementById('sample-opacity-slider').addEventListener('input', (e) => {
+            State.options.sampleOpacity = parseFloat(e.target.value);
+            render();
+            scheduleSave();
+        });
+
+        const updateDensitySlider = () => {
+            const densitySlider = document.getElementById('sampling-density');
+            if (densitySlider) {
+                const densityLabel = densitySlider.previousElementSibling;
+                if (State.options.samplingExactInterval !== null) {
+                    densitySlider.disabled = true;
+                    densitySlider.style.opacity = '0.5';
+                    if (densityLabel) densityLabel.style.opacity = '0.5';
+                } else {
+                    densitySlider.disabled = false;
+                    densitySlider.style.opacity = '1';
+                    if (densityLabel) densityLabel.style.opacity = '1';
+                }
+            }
+        };
+
+        document.getElementById('sample-start-input').addEventListener('change', (e) => {
+            State.options.samplingStartVal = e.target.value !== '' ? parseFloat(e.target.value) : null;
+            render();
+            scheduleSave();
+        });
+        document.getElementById('sample-end-input').addEventListener('change', (e) => {
+            State.options.samplingEndVal = e.target.value !== '' ? parseFloat(e.target.value) : null;
+            render();
+            scheduleSave();
+        });
+        document.getElementById('sample-interval-input').addEventListener('change', (e) => {
+            State.options.samplingExactInterval = e.target.value !== '' ? parseFloat(e.target.value) : null;
+            updateDensitySlider();
+            render();
+            scheduleSave();
+        });
+        updateDensitySlider();
+
+        document.getElementById('toggle-advanced-input').addEventListener('change', (e) => {
+            State.options.advancedInput = e.target.checked;
+            if (!State.options.advancedInput) {
+                ['f', 'g', 'h'].forEach(key => {
+                    State.functions[key].isJS = false;
+                });
+                compileMath();
+                render();
+            }
+            updateUIFromState();
+            syncStateToLimitsUI();
+            scheduleSave();
+        });
+    }
+
+    // Advanced JS Modal
+    let editingJSKey = null;
+    const jsModal = document.getElementById('js-editor-modal');
+    const jsTextarea = document.getElementById('js-editor-textarea');
+
+    ['f', 'g', 'h'].forEach(key => {
+        const codeBtn = document.getElementById(`code-${key}`);
+        if (codeBtn) {
+            codeBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                editingJSKey = key;
+                jsTextarea.value = State.functions[key].jsCode || `return ${State.functions[key].expr};`;
+                document.getElementById('js-editor-title').textContent = `Define ${key}(x) using JS`;
+                jsModal.classList.remove('hidden');
+            });
+        }
+    });
+
+    let isClearing = false;
+    const clearBtn = document.getElementById('js-editor-clear');
+    if (clearBtn) {
+        clearBtn.addEventListener('click', () => {
+            isClearing = true;
+            if (editingJSKey) {
+                State.functions[editingJSKey].isJS = false;
+                State.functions[editingJSKey].jsCode = '';
+                updateUIFromState();
+                compileMath();
+                render();
+                scheduleSave();
+            }
+            jsModal.classList.add('hidden');
+            setTimeout(() => { isClearing = false; }, 0);
+        });
+    }
+
+    document.getElementById('js-editor-close').addEventListener('click', () => {
+        if (isClearing) return;
+        if (editingJSKey) {
+            State.functions[editingJSKey].isJS = true;
+            State.functions[editingJSKey].jsCode = jsTextarea.value;
+            updateUIFromState();
+            compileMath();
+            render();
+            scheduleSave();
+        }
+        jsModal.classList.add('hidden');
+    });
+
+    jsModal.addEventListener('click', (e) => {
+        if (e.target === jsModal) {
+            document.getElementById('js-editor-close').click();
+        }
+    });
+}
+
 // UI Setup
 function initUI() {
+    initTuneMenu();
     // Settings Menu Toggle
     const settingsBtn = document.getElementById('btn-settings');
     const settingsMenu = document.getElementById('settings-menu');
@@ -812,7 +1035,8 @@ function initUI() {
         updateUIFromState();
     };
 
-    document.getElementById('reset-view-btn').addEventListener('click', resetView);
+    const resetViewBtn = document.getElementById('reset-view-btn');
+    if (resetViewBtn) resetViewBtn.addEventListener('click', resetView);
     const navResetBtn = document.getElementById('btn-reset-nav');
     if (navResetBtn) navResetBtn.addEventListener('click', resetView);
 
@@ -829,7 +1053,7 @@ function initUI() {
     function hideHint() {
         const hintEl = document.getElementById('hint-overlay');
         if (hintEl) hintEl.style.opacity = '0';
-        
+
         // Collapse detailed hints when hiding
         const detailed = document.getElementById('detailed-hints');
         if (detailed && !detailed.classList.contains('hidden')) {
@@ -842,7 +1066,7 @@ function initUI() {
         const hintEl = document.getElementById('hint-overlay');
         if (hintEl) hintEl.style.opacity = '1';
         if (hintTimeout) clearTimeout(hintTimeout);
-        
+
         const detailed = document.getElementById('detailed-hints');
         if (detailed && !detailed.classList.contains('hidden')) {
             // Keep open if detailed is visible
@@ -850,7 +1074,7 @@ function initUI() {
             hintTimeout = setTimeout(hideHint, 10000);
         }
     }
-    
+
     // Start initial hint timer
     hintTimeout = setTimeout(hideHint, 3000);
 
@@ -858,7 +1082,7 @@ function initUI() {
     if (showHelpBtn) {
         showHelpBtn.addEventListener('click', showHint);
     }
-    
+
     const showMoreHintsBtn = document.getElementById('show-more-hints-btn');
     if (showMoreHintsBtn) {
         showMoreHintsBtn.addEventListener('click', () => {
@@ -918,11 +1142,15 @@ function openColorPicker(targetKey) {
 // Math Evaluation
 function compileMath() {
     ['f', 'g', 'h'].forEach(key => {
+        const func = State.functions[key];
         try {
-            const expr = State.functions[key].expr;
-            State.functions[key].compiled = math.compile(expr);
+            if (func.isJS) {
+                func.compiled = new Function('x', func.jsCode);
+            } else {
+                func.compiled = math.compile(func.expr);
+            }
         } catch (e) {
-            State.functions[key].compiled = null;
+            func.compiled = null;
         }
     });
 }
@@ -932,11 +1160,15 @@ function evalFunc(key, x) {
     if (!compiled) return NaN;
     if (Math.abs(x) < 1e-10) x = 0;
     try {
-        const result = compiled.evaluate({ x: x });
+        let result;
+        if (State.functions[key].isJS) {
+            result = compiled(x);
+        } else {
+            result = compiled.evaluate({ x: x });
+        }
         if (typeof result === 'number' && !isNaN(result)) {
             return result;
         }
-        // Handle complex or other types gracefully (return NaN for real plot)
         return NaN;
     } catch (e) {
         return NaN;
@@ -1076,7 +1308,7 @@ function getCartesianHoverTarget(e) {
     const py = e.clientY - hoverBoxRect.top;
     const w = hoverBox.clientWidth;
     const h = hoverBox.clientHeight;
-    
+
     const dynaW = canvas.clientWidth;
     const scaleKeyX = isFg ? 'scaleInput' : 'scaleF';
     const offsetKeyX = isFg ? 'offsetIn' : 'offsetOut';
@@ -1158,7 +1390,7 @@ function handleCartesianDown(e) {
         State.cartDragState.target = hover.target;
         State.cartDragState.startX = e.clientX;
         State.cartDragState.startY = e.clientY;
-        
+
         if (hover.type === 'input') {
             document.body.style.cursor = 'grabbing';
         }
@@ -1205,7 +1437,7 @@ function handleCartesianMove(e) {
 
     if (State.cartDragState.active) {
         State.hoverState.axisTarget = null; // Clear dynagraph hover while dragging cartesian
-        
+
         const dx = e.clientX - State.cartDragState.startX;
         const dy = e.clientY - State.cartDragState.startY;
 
@@ -1225,10 +1457,10 @@ function handleCartesianMove(e) {
             const dynaW = canvas.clientWidth;
             const minLogicX = (0 - dynaW / 2 - State.view[offsetKeyX]) / State.view[scaleKeyX];
             const maxLogicX = (dynaW - dynaW / 2 - State.view[offsetKeyX]) / State.view[scaleKeyX];
-            
+
             const newLogicX = minLogicX + (px / box.clientWidth) * (maxLogicX - minLogicX);
             const targetKey = State.cartDragState.target;
-            
+
             State.inputs[targetKey] = newLogicX;
             if (State.linkInputs) {
                 State.inputs.f = newLogicX;
@@ -1247,12 +1479,12 @@ function handleCartesianMove(e) {
 
                     if (!lastTrace || Math.abs(pxIn - lastPxIn) > 8) {
                         traces.push({ in: newLogicX, out: res });
-                        if (traces.length > 200) traces.shift();
+                        if (traces.length > State.options.traceLength) traces.shift();
 
                         if (State.functions.h.enabled) {
                             const resH = evalFunc('h', res);
                             State.traces[`h_${k}`].push({ in: res, out: resH });
-                            if (State.traces[`h_${k}`].length > 200) State.traces[`h_${k}`].shift();
+                            if (State.traces[`h_${k}`].length > State.options.traceLength) State.traces[`h_${k}`].shift();
                         }
                     }
                 }
@@ -1326,7 +1558,7 @@ function handleCartesianMove(e) {
                 const w2 = canvas.clientWidth / 2;
                 const startScale = State.cartDragState.startScaleX;
                 const startOffset = State.cartDragState.startOffsetX;
-                
+
                 const minLogic = (0 - w2 - startOffset) / startScale;
                 const maxLogic = (canvas.clientWidth - w2 - startOffset) / startScale;
                 const anchorLogic = Math.max(minLogic, Math.min(maxLogic, 0));
@@ -1342,7 +1574,7 @@ function handleCartesianMove(e) {
                 const w2 = canvas.clientWidth / 2;
                 const startScale = State.cartDragState.startScaleY;
                 const startOffset = State.cartDragState.startOffsetY;
-                
+
                 const minLogic = (0 - w2 - startOffset) / startScale;
                 const maxLogic = (canvas.clientWidth - w2 - startOffset) / startScale;
                 const anchorLogic = Math.max(minLogic, Math.min(maxLogic, 0));
@@ -1435,7 +1667,7 @@ function handleCartesianTouchDown(e) {
     } else if (e.touches.length === 2) {
         // Cancel any lingering 1-finger drag to prevent snaps when fingers lift
         State.cartDragState.active = false;
-        
+
         e.preventDefault();
         e.stopPropagation();
 
@@ -1453,7 +1685,7 @@ function handleCartesianTouchDown(e) {
         State.cartPinchState.box = box.id;
         State.cartPinchState.initialDistX = Math.abs(dx);
         State.cartPinchState.initialDistY = Math.abs(dy);
-        
+
         State.cartPinchState.initialScaleX = State.view[isFg ? 'scaleInput' : 'scaleF'];
         State.cartPinchState.initialScaleY = State.view[isFg ? 'scaleF' : 'scaleH'];
         State.cartPinchState.initialOffsetX = State.view[isFg ? 'offsetIn' : 'offsetOut'];
@@ -1467,7 +1699,7 @@ function handleCartesianTouchDown(e) {
 
 function handleCartesianTouchMove(e) {
     if (!State.options.cartesianMode) return;
-    
+
     if (e.touches.length === 1) {
         e.clientX = e.touches[0].clientX;
         e.clientY = e.touches[0].clientY;
@@ -1480,7 +1712,7 @@ function handleCartesianTouchMove(e) {
         const box = document.getElementById(State.cartPinchState.box);
         if (!box) return;
         const isFg = box.id === 'cartesian-box-fg';
-        
+
         const scaleKeyX = isFg ? 'scaleInput' : 'scaleF';
         const offsetKeyX = isFg ? 'offsetIn' : 'offsetOut';
         const scaleKeyY = isFg ? 'scaleF' : 'scaleH';
@@ -1669,7 +1901,7 @@ function handlePointerMove(e) {
 
     if (!State.dragState.active) {
         if (window.matchMedia && window.matchMedia('(hover: none)').matches) return;
-        
+
         State.hoverState.x = x;
         State.hoverState.y = y;
         // Handle hovering logic
@@ -1783,12 +2015,12 @@ function handlePointerMove(e) {
 
                 if (!lastTrace || Math.abs(pxIn - lastPxIn) > 8) {
                     traces.push({ in: newLogicX, out: res });
-                    if (traces.length > 200) traces.shift();
+                    if (traces.length > State.options.traceLength) traces.shift();
 
                     if (State.functions.h.enabled) {
                         const resH = evalFunc('h', res);
                         State.traces[`h_${k}`].push({ in: res, out: resH });
-                        if (State.traces[`h_${k}`].length > 200) State.traces[`h_${k}`].shift();
+                        if (State.traces[`h_${k}`].length > State.options.traceLength) State.traces[`h_${k}`].shift();
                     }
                 }
             }
@@ -2426,37 +2658,37 @@ function render() {
             if (State.functions.h.enabled) {
                 let labelHBottomAnchor = 'top';
                 let labelHBottomOffset = 15;
-            if (key === 'g' && activeKeys.includes('f') && positions.g.comp !== undefined && positions.f.comp !== undefined) {
-                const wComp = (positions.g.widthComp + positions.f.widthComp) / 2 + 10;
-                if (Math.abs(positions.g.comp - positions.f.comp) < wComp) {
-                    labelHBottomAnchor = 'bottom';
-                    labelHBottomOffset = -15;
+                if (key === 'g' && activeKeys.includes('f') && positions.g.comp !== undefined && positions.f.comp !== undefined) {
+                    const wComp = (positions.g.widthComp + positions.f.widthComp) / 2 + 10;
+                    if (Math.abs(positions.g.comp - positions.f.comp) < wComp) {
+                        labelHBottomAnchor = 'bottom';
+                        labelHBottomOffset = -15;
+                    }
                 }
-            }
 
-            const labelHTop = null; // Prevent double rendering since f/g already draws bottom label
-            const labelHBottom = positions[key].labelHBottom;
-            
-            const conn = State.options.compConnection;
-            const show23 = (conn === '2_to_3' || conn === 'both');
-            const show13 = (conn === '1_to_3' || conn === 'both');
+                const labelHTop = null; // Prevent double rendering since f/g already draws bottom label
+                const labelHBottom = positions[key].labelHBottom;
 
-            if (show23) {
-                drawDynagraphPair(outX, outH, y2, y3, scaleOut, scaleH, State.view.offsetOut, State.view.offsetComp, compColor, true, true, {
-                    labelTop: labelHTop, labelBottom: labelHBottom, labelsToDraw, isHovered, parentColor: color,
-                    anchorOut: labelHBottomAnchor, labelOffsetOut: labelHBottomOffset
-                });
-            }
-            if (show13) {
-                const passLabels = !show23;
-                drawDynagraphPair(inputX, outH, y1, y3, scaleIn, scaleH, State.view.offsetIn, State.view.offsetComp, passLabels ? compColor : color, true, true, {
-                    labelBottom: passLabels ? labelHBottom : null,
-                    labelsToDraw: passLabels ? labelsToDraw : null,
-                    isHovered, parentColor: color,
-                    anchorOut: labelHBottomAnchor, labelOffsetOut: labelHBottomOffset,
-                    skipInputPoint: true
-                });
-            }
+                const conn = State.options.compConnection;
+                const show23 = (conn === '2_to_3' || conn === 'both');
+                const show13 = (conn === '1_to_3' || conn === 'both');
+
+                if (show23) {
+                    drawDynagraphPair(outX, outH, y2, y3, scaleOut, scaleH, State.view.offsetOut, State.view.offsetComp, compColor, true, true, {
+                        labelTop: labelHTop, labelBottom: labelHBottom, labelsToDraw, isHovered, parentColor: color,
+                        anchorOut: labelHBottomAnchor, labelOffsetOut: labelHBottomOffset
+                    });
+                }
+                if (show13) {
+                    const passLabels = !show23;
+                    drawDynagraphPair(inputX, outH, y1, y3, scaleIn, scaleH, State.view.offsetIn, State.view.offsetComp, passLabels ? compColor : color, true, true, {
+                        labelBottom: passLabels ? labelHBottom : null,
+                        labelsToDraw: passLabels ? labelsToDraw : null,
+                        isHovered, parentColor: color,
+                        anchorOut: labelHBottomAnchor, labelOffsetOut: labelHBottomOffset,
+                        skipInputPoint: true
+                    });
+                }
             }
         }
     });
@@ -2477,6 +2709,10 @@ function render() {
 
     if (State.options.cartesianMode) {
         renderCartesian();
+    }
+    const advancedTuneOptions = document.getElementById('advanced-tune-options');
+    if (advancedTuneOptions && !advancedTuneOptions.classList.contains('hidden')) {
+        syncStateToLimitsUI();
     }
     requestAnimationFrame(render);
 }
@@ -2760,38 +2996,38 @@ function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, offsetI
     // Draw Input point
     if (!opts.skipInputPoint) {
         if (isComp && parentColor) {
-        ctx.globalAlpha = (isMain ? 1.0 : 0.5) * baseAlpha;
+            ctx.globalAlpha = (isMain ? 1.0 : 0.5) * baseAlpha;
 
-        // Top half
-        ctx.fillStyle = parentColor;
-        ctx.beginPath();
-        ctx.arc(pxIn, y1, radius, Math.PI, 0);
-        ctx.fill();
-
-        // Bottom half
-        ctx.fillStyle = color;
-        ctx.beginPath();
-        ctx.arc(pxIn, y1, radius, 0, Math.PI);
-        ctx.fill();
-
-        if (isMain) {
-            ctx.strokeStyle = getThemeColor('halo');
-            ctx.lineWidth = 3;
+            // Top half
+            ctx.fillStyle = parentColor;
             ctx.beginPath();
-            ctx.arc(pxIn, y1, radius + 1, 0, Math.PI * 2);
-            ctx.stroke();
-        }
-    } else {
-        ctx.fillStyle = color;
-        ctx.globalAlpha = (isMain ? 1.0 : 0.5) * baseAlpha;
-        ctx.beginPath();
-        if (splitMode === 'left') {
-            ctx.arc(pxIn, y1, radius, Math.PI / 2, Math.PI * 1.5);
-        } else if (splitMode === 'right') {
-            ctx.arc(pxIn, y1, radius, -Math.PI / 2, Math.PI / 2);
+            ctx.arc(pxIn, y1, radius, Math.PI, 0);
+            ctx.fill();
+
+            // Bottom half
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.arc(pxIn, y1, radius, 0, Math.PI);
+            ctx.fill();
+
+            if (isMain) {
+                ctx.strokeStyle = getThemeColor('halo');
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.arc(pxIn, y1, radius + 1, 0, Math.PI * 2);
+                ctx.stroke();
+            }
         } else {
-            ctx.arc(pxIn, y1, radius, 0, Math.PI * 2);
-        }
+            ctx.fillStyle = color;
+            ctx.globalAlpha = (isMain ? 1.0 : 0.5) * baseAlpha;
+            ctx.beginPath();
+            if (splitMode === 'left') {
+                ctx.arc(pxIn, y1, radius, Math.PI / 2, Math.PI * 1.5);
+            } else if (splitMode === 'right') {
+                ctx.arc(pxIn, y1, radius, -Math.PI / 2, Math.PI / 2);
+            } else {
+                ctx.arc(pxIn, y1, radius, 0, Math.PI * 2);
+            }
             ctx.fill();
         }
     }
@@ -2852,8 +3088,15 @@ function drawSamples(key, currentX, y1, y2, y3, scaleIn, scaleOut, scaleH, color
     const logicLeft = pxToLogicX(0, scaleIn, offsetIn);
     const logicRight = pxToLogicX(w, scaleIn, offsetIn);
 
-    const step = Math.max(pixelsPerSample / scaleIn, 0.001);
-    const startLogic = Math.floor(logicLeft / step) * step;
+    let step, startLogic;
+    if (State.options.samplingExactInterval !== null && State.options.samplingExactInterval > 0) {
+        step = State.options.samplingExactInterval;
+        const refStart = State.options.samplingStartVal !== null ? State.options.samplingStartVal : 0;
+        startLogic = refStart + Math.ceil((logicLeft - refStart) / step) * step;
+    } else {
+        step = Math.max(pixelsPerSample / scaleIn, 0.001);
+        startLogic = Math.floor(logicLeft / step) * step;
+    }
     const isCompEnabled = State.functions.h.enabled;
     const conn = State.options.compConnection;
 
@@ -2866,7 +3109,11 @@ function drawSamples(key, currentX, y1, y2, y3, scaleIn, scaleOut, scaleH, color
     else if (density >= 5) skipRate = 2;
 
     let i = 0;
-    for (let x = startLogic; x <= logicRight; x += step) {
+    let maxLogic = logicRight;
+    if (State.options.samplingEndVal !== null && State.options.samplingEndVal < logicRight) {
+        maxLogic = State.options.samplingEndVal;
+    }
+    for (let x = startLogic; x <= maxLogic; x += step) {
         i++;
         if (Math.abs(x - currentX) < 0.001) continue;
 
@@ -2875,7 +3122,7 @@ function drawSamples(key, currentX, y1, y2, y3, scaleIn, scaleOut, scaleH, color
         if (isNaN(out) && skipRate > 1 && i % skipRate !== 0) continue;
 
         const show12 = !isCompEnabled || (conn === '2_to_3' || conn === 'both');
-        drawDynagraphPair(x, out, y1, y2, scaleIn, scaleOut, offsetIn, offsetOut, color, false, false, { skipLine: !show12 });
+        drawDynagraphPair(x, out, y1, y2, scaleIn, scaleOut, offsetIn, offsetOut, color, false, false, { customAlpha: State.options.sampleOpacity, skipLine: !show12 });
 
         // draw h sample if enabled
         if (isCompEnabled && key !== 'h' && !isNaN(out)) {
@@ -2884,10 +3131,10 @@ function drawSamples(key, currentX, y1, y2, y3, scaleIn, scaleOut, scaleH, color
             if (isNaN(hOut) && skipRate > 1 && i % skipRate !== 0) continue;
 
             if (conn === '2_to_3' || conn === 'both') {
-                drawDynagraphPair(out, hOut, y2, y3, scaleOut, scaleH, offsetOut, offsetComp, compColor, false, true, { parentColor: color });
+                drawDynagraphPair(out, hOut, y2, y3, scaleOut, scaleH, offsetOut, offsetComp, compColor, false, true, { customAlpha: State.options.sampleOpacity, parentColor: color });
             }
             if (conn === '1_to_3' || conn === 'both') {
-                drawDynagraphPair(x, hOut, y1, y3, scaleIn, scaleH, offsetIn, offsetComp, color, false);
+                drawDynagraphPair(x, hOut, y1, y3, scaleIn, scaleH, offsetIn, offsetComp, color, false, false, { customAlpha: State.options.sampleOpacity });
             }
         }
     }
@@ -2903,7 +3150,7 @@ function drawTraces(traceArray, y1, y2, y3, scaleIn, scaleOut, scaleH, color, co
         const offIn = key.startsWith('h_') ? offsetOut : offsetIn;
         const offOut = key.startsWith('h_') ? offsetComp : offsetOut;
 
-        const alpha = 0.8 * (idx / (traceArray.length - 1 || 1));
+        const alpha = (State.options.traceOpacity / 0.5) * 0.8 * (idx / (traceArray.length - 1 || 1));
 
         const show12 = !isCompEnabled || (conn === '2_to_3' || conn === 'both');
         drawDynagraphPair(pt.in, pt.out, y1, y2, scaleIn, scaleOut, offIn, offOut, key.startsWith('h_') ? compColor : color, false, false, { customAlpha: alpha, skipLine: !show12 });
@@ -2977,18 +3224,18 @@ function renderCartesian() {
     const drawCartesianAxes = (ctx, minX, maxX, minY, maxY, cw, ch, scaleX, scaleY) => {
         if (cw <= 0 || ch <= 0) return;
 
-        const isHoverBox = State.cartDragState.hover && State.cartDragState.hover.type === 'axis' && 
-            ((ctx === fgCtx && State.cartDragState.hover.box === 'cartesian-box-fg') || 
-             (ctx === hCtx && State.cartDragState.hover.box === 'cartesian-box-h'));
-             
-        const isDragBox = State.cartDragState.active && State.cartDragState.type === 'axis' && 
-            ((ctx === fgCtx && State.cartDragState.box === 'cartesian-box-fg') || 
-             (ctx === hCtx && State.cartDragState.box === 'cartesian-box-h'));
+        const isHoverBox = State.cartDragState.hover && State.cartDragState.hover.type === 'axis' &&
+            ((ctx === fgCtx && State.cartDragState.hover.box === 'cartesian-box-fg') ||
+                (ctx === hCtx && State.cartDragState.hover.box === 'cartesian-box-h'));
 
-        let hoverX = (isHoverBox && State.cartDragState.hover.target === 'axis-x') || 
-                     (isDragBox && State.cartDragState.target === 'axis-x');
-        let hoverY = (isHoverBox && State.cartDragState.hover.target === 'axis-y') || 
-                     (isDragBox && State.cartDragState.target === 'axis-y');
+        const isDragBox = State.cartDragState.active && State.cartDragState.type === 'axis' &&
+            ((ctx === fgCtx && State.cartDragState.box === 'cartesian-box-fg') ||
+                (ctx === hCtx && State.cartDragState.box === 'cartesian-box-h'));
+
+        let hoverX = (isHoverBox && State.cartDragState.hover.target === 'axis-x') ||
+            (isDragBox && State.cartDragState.target === 'axis-x');
+        let hoverY = (isHoverBox && State.cartDragState.hover.target === 'axis-y') ||
+            (isDragBox && State.cartDragState.target === 'axis-y');
 
         if (State.dragState.active && State.dragState.axisTarget) {
             const dt = State.dragState.axisTarget;
@@ -3254,7 +3501,7 @@ function renderCartesian() {
         if (labelsToDraw) {
             labelsToDraw.push(() => {
                 const isUp = py < y0_c;
-                
+
                 if (splitMode !== 'left') {
                     const strX = formatVal(logicX, scaleX);
                     ctx.font = 'bold 12px "Space Mono"';
@@ -3331,17 +3578,28 @@ function renderCartesian() {
     const drawCartSamples = (key, ctx, minX, maxX, minY, maxY, cw, ch, color, isDashed = false, innerKey = null, innerMin = null, innerMax = null) => {
         const density = State.options.samplingDensity;
         const pixelsPerSample = 100 / density;
-        
+
         let sampleMin = minX;
         let sampleMax = maxX;
+        if (State.options.samplingEndVal !== null) {
+            sampleMax = State.options.samplingEndVal;
+        }
         let sampleCw = cw;
         if (innerKey) {
             sampleMin = innerMin;
             sampleMax = innerMax;
             sampleCw = document.getElementById('cartesian-box-fg').clientWidth;
         }
-        
-        const step = Math.max((sampleMax - sampleMin) / sampleCw * pixelsPerSample, 0.001);
+
+        let step, startT;
+        if (State.options.samplingExactInterval !== null && State.options.samplingExactInterval > 0) {
+            step = State.options.samplingExactInterval;
+            const refStart = State.options.samplingStartVal !== null ? State.options.samplingStartVal : 0;
+            startT = refStart + Math.ceil((sampleMin - refStart) / step) * step;
+        } else {
+            step = Math.max((sampleMax - sampleMin) / sampleCw * pixelsPerSample, 0.001);
+            startT = sampleMin;
+        }
 
         const clamp = (v, max) => Math.max(0, Math.min(max, v));
         const y0_c = clamp(logicToPxY(0, minY, maxY, ch), ch);
@@ -3355,23 +3613,23 @@ function renderCartesian() {
         else if (density >= 5) skipRate = 2;
 
         let i = 0;
-        for (let t = sampleMin; t <= sampleMax; t += step) {
+        for (let t = startT; t <= sampleMax; t += step) {
             i++;
             const evalT = Math.round(t * 1e7) / 1e7;
-            
+
             let evalX = evalT;
             if (innerKey) {
                 evalX = evalFunc(innerKey, evalT);
                 if (isNaN(evalX)) continue; // skip if inner function is undefined
             }
-            
+
             const out = evalFunc(key, evalX);
             const px = logicToPxX(evalX, minX, maxX, cw);
             if (!isNaN(out)) {
                 const py = logicToPxY(out, minY, maxY, ch);
 
                 ctx.strokeStyle = color;
-                ctx.globalAlpha = 0.2;
+                ctx.globalAlpha = 0.4 * State.options.sampleOpacity;
                 if (isDashed) ctx.setLineDash([4, 4]);
                 ctx.beginPath();
                 ctx.moveTo(px, y0_c); ctx.lineTo(px, py); ctx.lineTo(x0_c, py);
@@ -3380,14 +3638,14 @@ function renderCartesian() {
                 ctx.setLineDash([]);
 
                 ctx.fillStyle = color;
-                ctx.globalAlpha = 0.5; // less transparent so it mixes nicely
+                ctx.globalAlpha = 1.0 * State.options.sampleOpacity; // less transparent so it mixes nicely
                 ctx.beginPath();
                 ctx.arc(px, py, sampleRadius, 0, Math.PI * 2);
                 ctx.fill();
             } else {
                 if (skipRate > 1 && i % skipRate !== 0) continue;
                 ctx.strokeStyle = color;
-                ctx.globalAlpha = 0.5;
+                ctx.globalAlpha = 1.0 * State.options.sampleOpacity;
                 ctx.lineWidth = 1.5;
                 const s = 1.0;
                 ctx.beginPath();
