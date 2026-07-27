@@ -39,9 +39,46 @@
 
             <!-- Hints -->
             <div id="hint-overlay" class="hint-overlay">
-                <span class="hint-desktop">Drag points • Shift+drag to rescale axes • Scroll/drag to
-                    pan</span>
-                <span class="hint-mobile">Drag points • Pinch to rescale axes • 2-finger drag to pan</span>
+                <div class="hint-content">
+                    <span class="hint-desktop">Drag points • Shift+drag to rescale axes • Scroll/drag to pan</span>
+                    <span class="hint-mobile">Drag points • Pinch to rescale axes • 2-finger drag to pan</span>
+                    <div class="hint-controls">
+                        <a href="https://github.com/Bradwave/dynagraph" target="_blank" class="github-link"
+                            title="View Source on GitHub">
+                            <svg height="16" width="16" viewBox="0 0 16 16" fill="currentColor">
+                                <path
+                                    d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z">
+                                </path>
+                            </svg>
+                        </a>
+                        <div class="hint-divider"></div>
+                        <button id="show-more-hints-btn" class="icon-btn-small" title="Expand Info"><span
+                                class="material-symbols-outlined">keyboard_arrow_right</span></button>
+                        <button id="close-hints-btn" class="icon-btn-small" title="Close"><span
+                                class="material-symbols-outlined">close</span></button>
+                    </div>
+                </div>
+                <div id="detailed-hints" class="detailed-hints hidden">
+                    <div class="detailed-hints-inner">
+                        <hr style="margin: 8px 0; border-color: rgba(255,255,255,0.1)">
+                        <ul
+                            style="text-align: left; padding-left: 20px; margin: 0; line-height: 1.4; padding-bottom: 4px;">
+                            <li><strong>Rescale & Resize:</strong> <code>shift</code> or <span class="material-symbols-outlined"
+                                    style="font-size:12px;vertical-align:-2px;">drag_pan</span> to resize cartesian / rescale dynagraph axes.</li>
+                            <li><strong>Composition:</strong> 3rd axis shows h(f(x)) or h(g(x)).</li>
+                            <li><strong>Cartesian View:</strong> Toggle <span class="material-symbols-outlined"
+                                    style="font-size:12px;vertical-align:-2px;">grid_on</span> for 2D graphs.</li>
+                            <li><strong>Linking:</strong> Toggle <span class="material-symbols-outlined"
+                                    style="font-size:12px;vertical-align:-2px;">link</span> to move inputs together.</li>
+                            <li><strong>Tracing:</strong> Click <span class="material-symbols-outlined"
+                                    style="font-size:12px;vertical-align:-2px;">animation</span> to show function history.</li>
+                            <li><strong>Sampling:</strong> Click <span class="material-symbols-outlined"
+                                    style="font-size:12px;vertical-align:-2px;">more_horiz</span> to generate input points.</li>
+                            <li><strong>Animations:</strong> Toggle <span class="material-symbols-outlined"
+                                    style="font-size:12px;vertical-align:-2px;">motion_mode</span> to animate inputs.</li>
+                        </ul>
+                    </div>
+                </div>
             </div>
         </main>
 
@@ -167,6 +204,9 @@
                 <button id="btn-drag-pan" class="icon-btn toggle-btn" title="Toggle Drag & Pan (Acts as Shift)">
                     <span class="material-symbols-outlined">drag_pan</span>
                 </button>
+                <button id="btn-reset-nav" class="icon-btn" title="Reset View">
+                    <span class="material-symbols-outlined">center_focus_strong</span>
+                </button>
                 <button id="btn-fullscreen" class="icon-btn" title="Toggle Fullscreen">
                     <span class="material-symbols-outlined">fullscreen</span>
                 </button>
@@ -258,9 +298,7 @@
             </div>
             <hr>
             <div style="display: flex; gap: 10px; margin-top: 10px;">
-                <button id="show-help-btn" class="secondary-btn small-btn"
-                    style="flex: 0 0 40px; padding: 0; display: flex; justify-content: center; align-items: center;"
-                    title="Show hints">
+                <button id="show-help-btn" class="secondary-btn small-btn" title="Show hints">
                     <span class="material-symbols-outlined" style="font-size: 20px;">info</span>
                 </button>
                 <button id="reset-view-btn" class="secondary-btn small-btn" style="flex: 1;">

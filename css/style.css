@@ -13,7 +13,7 @@
     
     --color-bg-icon: #f0f0f0;
     --color-bg-icon-hover: #e4e4e4;
-    --color-hint-bg: rgba(255, 255, 255, 0.85);
+    --color-hint-bg: rgba(255, 255, 255, 0.70);
     --color-btn-active: #2a2a2a;
     --color-btn-active-text: #ffffff;
     --color-switch-off-bg: #e0e0e0;
@@ -41,7 +41,7 @@ body.dark-mode {
 
     --color-bg-icon: #2a2538;
     --color-bg-icon-hover: #3a334d;
-    --color-hint-bg: rgba(26, 23, 35, 0.85);
+    --color-hint-bg: rgba(26, 23, 35, 0.70);
     --color-btn-active: #e0e0e0;
     --color-btn-active-text: #0f0e15;
     --color-switch-off-bg: #3f3652;
@@ -621,16 +621,101 @@ hr {
     left: 50%;
     transform: translateX(-50%);
     background: var(--color-hint-bg);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
     padding: 8px 16px;
     border-radius: 20px;
     font-size: 0.8rem;
     color: var(--color-text-muted);
-    pointer-events: none;
+    pointer-events: auto;
     transition: opacity 0.5s ease;
     box-shadow: 0 2px 8px rgba(0,0,0,0.05);
     z-index: 50;
 }
 .hint-mobile { display: none; }
+.hint-content {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+}
+.hint-controls {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+.hint-divider {
+    width: 1px;
+    height: 16px;
+    background-color: var(--color-border);
+    opacity: 0.5;
+    margin: 0 4px;
+}
+.icon-btn-small {
+    background: transparent;
+    border: none;
+    color: var(--color-text-muted);
+    cursor: pointer;
+    padding: 2px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    border-radius: 4px;
+    transition: background 0.2s, color 0.2s;
+}
+.icon-btn-small:hover, .github-link:hover {
+    color: var(--color-text-main);
+    background: rgba(255,255,255,0.1);
+}
+#show-more-hints-btn span {
+    transition: transform 0.3s cubic-bezier(0.4, 0.0, 0.2, 1);
+}
+#show-more-hints-btn.expanded span {
+    transform: rotate(90deg);
+}
+.github-link {
+    color: var(--color-text-muted);
+    display: flex;
+    align-items: center;
+    padding: 2px;
+    border-radius: 4px;
+    transition: background 0.2s, color 0.2s;
+}
+.detailed-hints {
+    display: grid;
+    grid-template-rows: 1fr;
+    transition: grid-template-rows 0.3s cubic-bezier(0.4, 0.0, 0.2, 1);
+    margin-top: 4px;
+}
+.detailed-hints.hidden {
+    grid-template-rows: 0fr;
+}
+.detailed-hints-inner {
+    overflow: hidden;
+}
+.text-btn {
+    background: transparent;
+    border: none;
+    color: var(--color-btn-active);
+    font-family: inherit;
+    font-size: 0.8rem;
+    cursor: pointer;
+    text-decoration: underline;
+    padding: 2px 4px;
+}
+.text-btn:hover {
+    color: var(--color-text-main);
+}
+#show-help-btn {
+    flex: 0 0 40px;
+    padding: 0;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
 
 /* Modal */
 .modal {
@@ -738,6 +823,10 @@ hr {
     
     .hint-desktop { display: none; }
     .hint-mobile { display: inline; }
+    
+    #show-help-btn {
+        flex: 1;
+    }
 
     /* Hide live values on small screens */
     .func-live-val, .func-live-val-stack, .func-arrow {

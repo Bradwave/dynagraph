@@ -798,7 +798,7 @@ function initUI() {
     }
 
     // Reset View
-    document.getElementById('reset-view-btn').addEventListener('click', () => {
+    const resetView = () => {
         State.view.offsetIn = 0;
         State.view.offsetOut = 0;
         State.view.offsetComp = 0;
@@ -810,7 +810,11 @@ function initUI() {
         State.inputs.g = 1.0;
         clearTraces();
         updateUIFromState();
-    });
+    };
+
+    document.getElementById('reset-view-btn').addEventListener('click', resetView);
+    const navResetBtn = document.getElementById('btn-reset-nav');
+    if (navResetBtn) navResetBtn.addEventListener('click', resetView);
 
     const clearBtn = document.getElementById('clear-storage-btn');
     if (clearBtn) {
@@ -825,12 +829,26 @@ function initUI() {
     function hideHint() {
         const hintEl = document.getElementById('hint-overlay');
         if (hintEl) hintEl.style.opacity = '0';
+        
+        // Collapse detailed hints when hiding
+        const detailed = document.getElementById('detailed-hints');
+        if (detailed && !detailed.classList.contains('hidden')) {
+            detailed.classList.add('hidden');
+            const showMoreBtn = document.getElementById('show-more-hints-btn');
+            if (showMoreBtn) showMoreBtn.classList.remove('expanded');
+        }
     }
     function showHint() {
         const hintEl = document.getElementById('hint-overlay');
         if (hintEl) hintEl.style.opacity = '1';
         if (hintTimeout) clearTimeout(hintTimeout);
-        hintTimeout = setTimeout(hideHint, 10000);
+        
+        const detailed = document.getElementById('detailed-hints');
+        if (detailed && !detailed.classList.contains('hidden')) {
+            // Keep open if detailed is visible
+        } else {
+            hintTimeout = setTimeout(hideHint, 10000);
+        }
     }
     
     // Start initial hint timer
@@ -839,6 +857,32 @@ function initUI() {
     const showHelpBtn = document.getElementById('show-help-btn');
     if (showHelpBtn) {
         showHelpBtn.addEventListener('click', showHint);
+    }
+    
+    const showMoreHintsBtn = document.getElementById('show-more-hints-btn');
+    if (showMoreHintsBtn) {
+        showMoreHintsBtn.addEventListener('click', () => {
+            const detailed = document.getElementById('detailed-hints');
+            if (detailed) {
+                if (detailed.classList.contains('hidden')) {
+                    detailed.classList.remove('hidden');
+                    showMoreHintsBtn.classList.add('expanded');
+                    if (hintTimeout) clearTimeout(hintTimeout); // Keep open while reading
+                } else {
+                    detailed.classList.add('hidden');
+                    showMoreHintsBtn.classList.remove('expanded');
+                    hintTimeout = setTimeout(hideHint, 5000); // Re-arm hide timer
+                }
+            }
+        });
+    }
+
+    const closeHintsBtn = document.getElementById('close-hints-btn');
+    if (closeHintsBtn) {
+        closeHintsBtn.addEventListener('click', () => {
+            if (hintTimeout) clearTimeout(hintTimeout);
+            hideHint();
+        });
     }
 
     // Color Picker Modal
@@ -2351,7 +2395,7 @@ function render() {
             skipLine: !show12
         });
 
-        if (State.functions.h.enabled && isNaN(outX) === false) {
+        if (!isNaN(outX)) {
             renderedHKeys.push(key);
             const outH = evalFunc('h', outX);
             const isHovered = false;
@@ -2367,7 +2411,7 @@ function render() {
                 if (inHEl.style.display !== 'block') inHEl.style.display = 'block';
                 if (inHEl.style.color !== color) inHEl.style.color = color;
             }
-            if (outHEl) {
+            if (outHEl && !isNaN(outH)) {
                 const val = formatVal(outH, State.view.scaleH);
                 if (outHEl.getAttribute('data-val') !== val) {
                     outHEl.innerText = val;
@@ -2375,10 +2419,13 @@ function render() {
                 }
                 if (outHEl.style.display !== 'block') outHEl.style.display = 'block';
                 if (outHEl.style.color !== compColor) outHEl.style.color = compColor;
+            } else if (outHEl) {
+                if (outHEl.style.display !== 'none') outHEl.style.display = 'none';
             }
 
-            let labelHBottomAnchor = 'top';
-            let labelHBottomOffset = 15;
+            if (State.functions.h.enabled) {
+                let labelHBottomAnchor = 'top';
+                let labelHBottomOffset = 15;
             if (key === 'g' && activeKeys.includes('f') && positions.g.comp !== undefined && positions.f.comp !== undefined) {
                 const wComp = (positions.g.widthComp + positions.f.widthComp) / 2 + 10;
                 if (Math.abs(positions.g.comp - positions.f.comp) < wComp) {
@@ -2409,6 +2456,7 @@ function render() {
                     anchorOut: labelHBottomAnchor, labelOffsetOut: labelHBottomOffset,
                     skipInputPoint: true
                 });
+            }
             }
         }
     });

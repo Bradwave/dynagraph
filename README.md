@@ -1,12 +1,14 @@
 # Dynagraph
 
-A web-based tool for exploring mathematical functions dynamically through parallel coordinate mappings (dynagraphs) and cartesian plots.
+A web-based tool for exploring mathematical functions dynamically through parallel coordinate mappings (_dynagraphs_) and cartesian plots.
 
 ## Features
-- Interactive 2D Dynagraphs with draggable inputs
-- Cartesian 2D and 3D mode projections
-- Linking inputs across multiple functions
-- Real-time function evaluation and tracing
+- Interactive dynagraphs with draggable inputs of two functions _f(x)_ and _g(x)_ and a composition _h(f(x))_, _h(g(x))_
+- Input linking across the two functions
+- Cartsian mode
+- Tracing and sampling of function dynagraphs and cartesian plots
+- Rescalable axes and resizable elements (press `shift` to rescale and resize)
+- Dark mode
 
 ---
 
