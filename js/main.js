@@ -1076,7 +1076,7 @@ function initUI() {
     }
 
     // Start initial hint timer
-    hintTimeout = setTimeout(hideHint, 3000);
+    hintTimeout = setTimeout(hideHint, 5000);
 
     const showHelpBtn = document.getElementById('show-help-btn');
     if (showHelpBtn) {
@@ -3704,3 +3704,41 @@ function renderCartesian() {
 }
 
 window.onload = init;
+
+// PWA Install Logic
+let deferredPrompt;
+window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+    const installBtn = document.getElementById('install-pwa-btn');
+    if (installBtn) installBtn.classList.remove('hidden');
+});
+
+const installBtn = document.getElementById('install-pwa-btn');
+if (installBtn) {
+    installBtn.addEventListener('click', async () => {
+        if (deferredPrompt) {
+            deferredPrompt.prompt();
+            const { outcome } = await deferredPrompt.userChoice;
+            if (outcome === 'accepted') {
+                console.log('User accepted the PWA install prompt');
+            }
+            deferredPrompt = null;
+            installBtn.classList.add('hidden');
+        } else {
+            // Fallback for iOS or if already installed
+            alert("To install this app on your device, tap the Share icon and select 'Add to Home Screen'.");
+        }
+    });
+
+    // Check if running in standalone mode (already installed)
+    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
+    if (isStandalone) {
+        installBtn.classList.add('hidden');
+    }
+}
+
+window.addEventListener('appinstalled', (evt) => {
+    console.log('PWA was installed');
+    if (installBtn) installBtn.classList.add('hidden');
+});

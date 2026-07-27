@@ -821,7 +821,7 @@ hr {
     .options-container {
         width: 100%;
         justify-content: center;
-        gap: 32px;
+        gap: 16px;
         padding: 8px 0;
     }
     
@@ -858,6 +858,15 @@ hr {
     
     .hint-desktop { display: none; }
     .hint-mobile { display: inline; }
+    
+    .hint-overlay {
+        width: 95vw;
+        border-radius: 16px;
+    }
+    .hint-content {
+        white-space: normal;
+        gap: 12px;
+    }
     
     #show-help-btn {
         flex: 1;

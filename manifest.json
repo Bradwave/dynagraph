@@ -1,0 +1,16 @@
+{
+  "name": "Dynagraphs",
+  "short_name": "Dynagraphs",
+  "description": "An interactive dynamic graphing tool.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#121212",
+  "theme_color": "#18181b",
+  "icons": [
+    {
+      "src": "svg/favicon.svg",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml"
+    }
+  ]
+}
