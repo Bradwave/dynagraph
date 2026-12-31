@@ -1,73 +1,38 @@
-const CACHE_NAME = 'dynagraph-cache-v1';
-
-// Files to precache
-const PRECACHE_URLS = [
-  '/',
-  '/index.html',
-  '/css/style.css',
-  '/js/main.js',
-  '/svg/favicon.svg',
-  'https://cdnjs.cloudflare.com/ajax/libs/mathjs/11.8.0/math.js'
+// Offline: everything the app needs is kept on the first visit.
+// Change the number when a file changes.
+const CACHE = 'dynagraph-v2';
+const MATH = 'https://cdnjs.cloudflare.com/ajax/libs/mathjs/11.8.0/math.min.js';
+const FILES = [
+    './', 'index.html', 'css/style.css', 'js/motion.js', 'js/wires.js', 'js/main.js', 'manifest.json', 'svg/favicon.svg',
+    'fonts/SpaceMono-Regular.woff2', 'fonts/SpaceMono-Bold.woff2', 'img/icons/icon-192.png', 'img/icons/icon-512.png', MATH
 ];
 
 self.addEventListener('install', event => {
-  event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then(cache => {
-        console.log('Opened cache');
-        return cache.addAll(PRECACHE_URLS);
-      })
-      .then(() => self.skipWaiting())
-  );
+    const all = FILES.map(file => new Request(file, { cache: 'reload' }));
+    event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(all)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', event => {
-  const currentCaches = [CACHE_NAME];
-  event.waitUntil(
-    caches.keys().then(cacheNames => {
-      return cacheNames.filter(cacheName => !currentCaches.includes(cacheName));
-    }).then(cachesToDelete => {
-      return Promise.all(cachesToDelete.map(cacheToDelete => {
-        return caches.delete(cacheToDelete);
-      }));
-    }).then(() => self.clients.claim())
-  );
+    event.waitUntil(caches.keys()
+        .then(names => Promise.all(names.filter(name => name.startsWith('dynagraph') && name !== CACHE).map(name => caches.delete(name))))
+        .then(() => self.clients.claim()));
 });
 
+// The kept copy at once, and a fresh one for the next visit
 self.addEventListener('fetch', event => {
-  // Skip cross-origin requests except for fonts/mathjs
-  if (event.request.url.startsWith(self.location.origin) || 
-      event.request.url.includes('fonts.googleapis.com') ||
-      event.request.url.includes('fonts.gstatic.com') ||
-      event.request.url.includes('cdnjs.cloudflare.com')) {
-    
-    event.respondWith(
-      caches.match(event.request).then(cachedResponse => {
-        if (cachedResponse) {
-          // Stale-while-revalidate for fonts/mathjs, Cache-first for others
-          if (!event.request.url.startsWith(self.location.origin)) {
-            fetch(event.request).then(networkResponse => {
-              caches.open(CACHE_NAME).then(cache => {
-                cache.put(event.request, networkResponse.clone());
-              });
-            }).catch(() => {});
-          }
-          return cachedResponse;
-        }
-
-        return fetch(event.request).then(networkResponse => {
-          return caches.open(CACHE_NAME).then(cache => {
-            cache.put(event.request, networkResponse.clone());
-            return networkResponse;
-          });
-        }).catch(() => {
-          // Offline fallback
-          return new Response('Network error happened', {
-            status: 408,
-            headers: { 'Content-Type': 'text/plain' },
-          });
+    const { request } = event;
+    const own = request.url.startsWith(self.registration.scope);
+    if (request.method !== 'GET' || !(own || request.url === MATH)) return;
+    event.respondWith((async () => {
+        const cache = await caches.open(CACHE);
+        const kept = await cache.match(request, { ignoreSearch: own });
+        if (kept && !own) return kept; // this version of math.js never changes
+        const fresh = fetch(request).then(answer => {
+            if (answer.ok) cache.put(request, answer.clone());
+            return answer;
         });
-      })
-    );
-  }
+        if (!kept) return fresh.catch(() => request.mode === 'navigate' ? cache.match('index.html') : Response.error());
+        event.waitUntil(fresh.catch(() => {}));
+        return kept;
+    })());
 });

@@ -4,7 +4,7 @@ const State = {
     functions: {
         f: { enabled: true, expr: 'x + 1', isJS: false, jsCode: 'return x + 1;', color: '#1484e6', compiled: null, name: 'f', trace: false, sampling: false },
         g: { enabled: true, expr: 'x^2 / 2', isJS: false, jsCode: 'return (x * x) / 2;', color: '#d81b60', compiled: null, name: 'g', trace: false, sampling: false },
-        h: { enabled: false, expr: 'sin(x)', isJS: false, jsCode: 'return Math.sin(x);', color: '#80e535', compiled: null, name: 'h' } // composition
+        h: { expr: 'sin(x)', isJS: false, jsCode: 'return Math.sin(x);', color: '#80e535', compiled: null, name: 'h' } // composition
     },
     // Harmonious predefined palette
     palette: [
@@ -30,7 +30,9 @@ const State = {
         dragPanActive: false,
         dist12: 150,
         dist23: 150,
-        animations: false,
+        spacingSet: false, // false: the axes use the room there is
+        animations: true,
+        compose: 'off', // 'off', 'h' (h of f and of g), 'gf' (g of f), 'fg' (f of g)
         compConnection: '2_to_3', // '2_to_3', '1_to_3', 'both'
         cartesianMode: false,
         fullLabels: true
@@ -95,8 +97,51 @@ const State = {
     }
 };
 
-let canvas, ctx;
-let activeColorTarget = null;
+let canvas, ctx, pulseCanvas, pulseCtx;
+
+// Composition: which function takes its input from the first axis, and which one comes second
+const INNER = { gf: 'f', fg: 'g' };
+const OUTER = { h: 'h', gf: 'g', fg: 'f' };
+const innerKey = () => INNER[State.options.compose] || null;
+const outerKey = () => OUTER[State.options.compose] || null;
+const startsAt = key => State.functions[key].enabled && (!innerKey() || innerKey() === key);
+const hasThirdAxis = () => Boolean(outerKey()) && (startsAt('f') || startsAt('g'));
+
+const nameOf = key => State.functions[key].name || key;
+const isSelected = key => key !== 'h' && (innerKey() ? key === innerKey() : State.linkInputs || key === State.selectedFunction);
+
+function setCompose(mode) {
+    State.options.compose = mode;
+    if (innerKey()) {
+        State.functions.f.enabled = State.functions.g.enabled = true;
+        State.selectedFunction = innerKey();
+    }
+    clearTraces();
+    updateUIFromState();
+    wake();
+}
+
+// g(f(x)) written out, when both are formulas
+function composedFormula() {
+    const inner = State.functions[innerKey()];
+    const outer = State.functions[outerKey()];
+    if (inner.isJS || outer.isJS) return '(JS)';
+    try {
+        const inside = math.parse(inner.expr);
+        const wrapped = inside.isSymbolNode || inside.isConstantNode ? inside : new math.ParenthesisNode(inside);
+        return math.parse(outer.expr).transform(node => node.isSymbolNode && node.name === 'x' ? wrapped : node).toString();
+    } catch (e) {
+        return '';
+    }
+}
+
+function withAlpha(hex, alpha) {
+    return hex.slice(0, 7) + Math.round(alpha * 255).toString(16).padStart(2, '0');
+}
+
+function setIcon(svg, name) {
+    svg.firstElementChild.setAttribute('href', `#i-${name}`);
+}
 
 function shadeColor(color, percent) {
     let R = parseInt(color.substring(1, 3), 16);
@@ -138,6 +183,7 @@ function mixColors(color1, color2, weight = 0.5) {
 }
 
 let saveTimeout = null;
+let savedText = '';
 function scheduleSave() {
     if (!saveTimeout) {
         saveTimeout = setTimeout(() => {
@@ -154,10 +200,13 @@ function saveState() {
         functions: {
             f: { enabled: State.functions.f.enabled, expr: State.functions.f.expr, color: State.functions.f.color, name: State.functions.f.name, trace: State.functions.f.trace, sampling: State.functions.f.sampling, isJS: State.functions.f.isJS, jsCode: State.functions.f.jsCode },
             g: { enabled: State.functions.g.enabled, expr: State.functions.g.expr, color: State.functions.g.color, name: State.functions.g.name, trace: State.functions.g.trace, sampling: State.functions.g.sampling, isJS: State.functions.g.isJS, jsCode: State.functions.g.jsCode },
-            h: { enabled: State.functions.h.enabled, expr: State.functions.h.expr, color: State.functions.h.color, name: State.functions.h.name, isJS: State.functions.h.isJS, jsCode: State.functions.h.jsCode }
+            h: { expr: State.functions.h.expr, color: State.functions.h.color, name: State.functions.h.name, isJS: State.functions.h.isJS, jsCode: State.functions.h.jsCode }
         }
     };
-    localStorage.setItem('dynagraph_state', JSON.stringify(s));
+    const text = JSON.stringify(s);
+    if (text === savedText) return;
+    savedText = text;
+    localStorage.setItem('dynagraph_state', text);
 }
 
 function loadState() {
@@ -166,6 +215,11 @@ function loadState() {
         try {
             const parsed = JSON.parse(saved);
             Object.assign(State.options, parsed.options);
+            if (!parsed.options.compose) { // saved by an earlier version
+                State.options.compose = parsed.functions.h?.enabled ? 'h' : 'off';
+                State.options.spacingSet = parsed.options.dist12 !== 150 || parsed.options.dist23 !== 150;
+                State.options.animations = true;
+            }
             Object.assign(State.view, parsed.view);
             Object.assign(State.inputs, parsed.inputs);
             if (parsed.cartesianDimensions) {
@@ -188,7 +242,7 @@ function updateUIFromState() {
                 mathInput.value = '(JS)';
                 mathInput.disabled = true;
             } else {
-                mathInput.value = State.functions[k].expr;
+                if (document.activeElement !== mathInput) mathInput.value = State.functions[k].expr;
                 mathInput.disabled = false;
             }
         }
@@ -203,35 +257,20 @@ function updateUIFromState() {
             }
         }
         const nameEl = document.getElementById(`name-${k}`);
-        if (nameEl) nameEl.value = State.functions[k].name;
+        if (nameEl && document.activeElement !== nameEl) nameEl.value = State.functions[k].name;
 
         const box = document.getElementById(`box-${k}`);
         const visIcon = document.getElementById(`vis-icon-${k}`);
-        if (box && visIcon) {
-            const hexToRgba = (hex, alpha) => {
-                const r = parseInt(hex.slice(1, 3), 16),
-                    g = parseInt(hex.slice(3, 5), 16),
-                    b = parseInt(hex.slice(5, 7), 16);
-                return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-            };
-            box.style.setProperty('--func-color', State.functions[k].color);
-            box.style.setProperty('--func-color-transparent', hexToRgba(State.functions[k].color, 0.15));
-            if (k !== 'h') visIcon.style.color = State.functions[k].color;
-            else visIcon.style.color = '';
-            if (State.functions[k].enabled) {
-                box.classList.remove('hidden');
-                visIcon.textContent = 'visibility';
-            } else {
-                box.classList.add('hidden');
-                visIcon.textContent = 'visibility_off';
+        if (box) {
+            const color = k === 'h' && innerKey() ? State.functions[outerKey()].color : State.functions[k].color;
+            box.style.setProperty('--func-color', color);
+            if (k === 'h') box.style.setProperty('--func-from', innerKey() ? State.functions[innerKey()].color : color);
+            if (visIcon) {
+                visIcon.style.color = State.functions[k].color;
+                box.classList.toggle('off', !State.functions[k].enabled);
+                setIcon(visIcon, State.functions[k].enabled ? 'visibility' : 'visibility_off');
             }
-            if (State.linkInputs && (k === 'f' || k === 'g')) {
-                box.classList.add('selected');
-            } else if (k === State.selectedFunction) {
-                box.classList.add('selected');
-            } else {
-                box.classList.remove('selected');
-            }
+            box.classList.toggle('selected', isSelected(k));
         }
 
         if (k !== 'h') {
@@ -242,15 +281,23 @@ function updateUIFromState() {
         }
     });
 
+    // Composition
+    const inner = innerKey();
+    const boxH = document.getElementById('box-h');
+    boxH.classList.toggle('is-composed', Boolean(inner));
+    boxH.classList.toggle('off', !outerKey());
+    if (inner) {
+        document.getElementById('composed-name').textContent = `${nameOf(outerKey())}(${nameOf(inner)}(x)) =`;
+        document.getElementById('composed-formula').textContent = composedFormula();
+        document.getElementById('code-h').classList.add('hidden');
+    }
+    document.getElementById('btn-sync').disabled = Boolean(inner);
+    Wires.update();
+
     const cartBoxH = document.getElementById('cartesian-box-h');
-    if (cartBoxH) {
-        const wasHidden = cartBoxH.classList.contains('hidden');
-        if (State.functions.h.enabled) {
-            cartBoxH.classList.remove('hidden');
-            if (wasHidden) resizeCanvas();
-        } else {
-            cartBoxH.classList.add('hidden');
-        }
+    if (cartBoxH.classList.contains('hidden') === hasThirdAxis()) {
+        cartBoxH.classList.toggle('hidden', !hasThirdAxis());
+        resizeCanvas();
     }
 
     const syncBtn = document.getElementById('btn-sync');
@@ -268,9 +315,7 @@ function updateUIFromState() {
 
     const btnDark = document.getElementById('btn-toggle-dark');
     if (btnDark) {
-        btnDark.classList.toggle('active', State.options.darkMode);
-        const iconSpan = btnDark.querySelector('.material-symbols-outlined');
-        if (iconSpan) iconSpan.textContent = State.options.darkMode ? 'dark_mode' : 'light_mode';
+        setIcon(btnDark.querySelector('.icon'), State.options.darkMode ? 'dark_mode' : 'light_mode');
     }
 
     const btnAnim = document.getElementById('btn-toggle-anim');
@@ -284,13 +329,7 @@ function updateUIFromState() {
 
     const compOptions = document.getElementById('composition-options');
     if (compOptions) {
-        if (State.functions.h.enabled) {
-            compOptions.style.opacity = '1';
-            compOptions.style.pointerEvents = 'auto';
-        } else {
-            compOptions.style.opacity = '0.5';
-            compOptions.style.pointerEvents = 'none';
-        }
+        compOptions.classList.toggle('disabled', !hasThirdAxis());
     }
 
     const compBtns = document.querySelectorAll('#comp-connection-type .segmented-btn');
@@ -302,6 +341,7 @@ function updateUIFromState() {
         }
     });
     document.getElementById('sampling-density').value = State.options.samplingDensity;
+    wake();
 
     applyCartesianDimensions();
 }
@@ -329,30 +369,45 @@ function applyCartesianDimensions() {
 function init() {
     canvas = document.getElementById('dynagraph-canvas');
     ctx = canvas.getContext('2d');
+    pulseCanvas = document.getElementById('pulse-canvas');
+    pulseCtx = pulseCanvas.getContext('2d');
 
     loadState();
-
-    if (State.options.darkMode) document.body.classList.add('dark-mode');
-    if (State.options.animations) document.body.classList.add('animations-enabled');
-
-    resizeCanvas();
-    window.addEventListener('resize', resizeCanvas);
+    document.body.classList.toggle('dark-mode', State.options.darkMode);
+    document.body.classList.toggle('animations-enabled', State.options.animations);
 
     initUI();
-    updateUIFromState();
     compileMath();
+    updateUIFromState();
+    resizeCanvas();
+    new ResizeObserver(resizeCanvas).observe(canvas.parentElement);
+    watchForChanges();
 
-    // Start render loop
-    requestAnimationFrame(render);
+    // Everything comes in together, once the letters are there: first the axes, then the arrows and the boxes
+    Promise.race([document.fonts.ready, new Promise(done => setTimeout(done, 1500))]).then(() => {
+        introStart = performance.now();
+        updateMobileLayout();
+        document.body.classList.replace('waiting', 'entering');
+        setTimeout(() => document.body.classList.remove('entering'), 2000);
+        wake();
+    });
+}
+
+// Whatever the hand does may change the graph
+function watchForChanges() {
+    const always = ['mousedown', 'mouseup', 'touchstart', 'touchmove', 'touchend', 'wheel', 'click', 'dblclick', 'input', 'change', 'keydown', 'keyup'];
+    always.forEach(type => window.addEventListener(type, wake, { capture: true, passive: true }));
+    window.addEventListener('mousemove', e => {
+        if (State.dragState.active || State.cartDragState.active || e.target.closest?.('.canvas-wrapper')) wake();
+    }, { capture: true, passive: true });
 }
 
 // Mobile Expand Toggles Logic
+const measuring = document.createElement('canvas').getContext('2d');
 function updateMobileLayout() {
     const getTextWidth = (text, font) => {
-        const canvas = document.createElement('canvas');
-        const context = canvas.getContext('2d');
-        context.font = font;
-        return context.measureText(text).width;
+        measuring.font = font;
+        return measuring.measureText(text).width;
     };
 
     document.querySelectorAll('.function-box').forEach(box => {
@@ -375,7 +430,7 @@ function updateMobileLayout() {
             nameInput.style.width = `${nameW + 4}px`;
         }
 
-        const controlsWidth = box.id === 'box-h' ? 56 : 136;
+        const controlsWidth = box.querySelector('.func-controls').offsetWidth;
 
         // Sum up the required width for everything before the controls:
         // drag-handle = ~24px
@@ -393,53 +448,45 @@ function updateMobileLayout() {
         }
     });
 
-    const baseFuncs = document.querySelector('.base-functions');
-    const compFunc = document.querySelector('.comp-function');
-    if (baseFuncs && compFunc) {
-        // Reset to natural width first
-        baseFuncs.style.width = '';
-        compFunc.style.width = '';
+    Wires.draw();
+}
 
-        // Check if they are stacked vertically (i.e. compFunc wrapped below baseFuncs)
-        if (compFunc.offsetTop > baseFuncs.offsetTop) {
-            const maxW = Math.max(baseFuncs.offsetWidth, compFunc.offsetWidth);
-            baseFuncs.style.width = `${maxW}px`;
-            compFunc.style.width = `${maxW}px`;
-        }
-    }
+function fitCanvas(element, context, w, h) {
+    const ratio = window.devicePixelRatio;
+    const width = Math.round(w * ratio);
+    const height = Math.round(h * ratio);
+    if (element.width === width && element.height === height) return false;
+    element.width = width;
+    element.height = height;
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    return true;
 }
 
 function resizeCanvas() {
     updateMobileLayout();
     const parent = canvas.parentElement;
-    canvas.width = parent.clientWidth * window.devicePixelRatio;
-    canvas.height = parent.clientHeight * window.devicePixelRatio;
-    canvas.style.width = `${parent.clientWidth}px`;
-    canvas.style.height = `${parent.clientHeight}px`;
-    ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+    stage.w = parent.clientWidth;
+    stage.h = parent.clientHeight;
+    let emptied = fitCanvas(canvas, ctx, stage.w, stage.h);
+    fitCanvas(pulseCanvas, pulseCtx, stage.w, stage.h);
 
-    const fgCanvas = document.getElementById('cartesian-canvas-fg');
-    if (fgCanvas && fgCanvas.parentElement && fgCanvas.parentElement.clientWidth > 0) {
-        fgCanvas.width = fgCanvas.parentElement.clientWidth * window.devicePixelRatio;
-        fgCanvas.height = fgCanvas.parentElement.clientHeight * window.devicePixelRatio;
-        fgCanvas.getContext('2d').scale(window.devicePixelRatio, window.devicePixelRatio);
-    }
-    const hCanvas = document.getElementById('cartesian-canvas-h');
-    if (hCanvas && hCanvas.parentElement && hCanvas.parentElement.clientWidth > 0) {
-        hCanvas.width = hCanvas.parentElement.clientWidth * window.devicePixelRatio;
-        hCanvas.height = hCanvas.parentElement.clientHeight * window.devicePixelRatio;
-        hCanvas.getContext('2d').scale(window.devicePixelRatio, window.devicePixelRatio);
-    }
+    stage.graphs = 0;
+    document.querySelectorAll('.cartesian-box:not(.hidden)').forEach(box => {
+        const graph = box.querySelector('canvas');
+        if (!box.clientWidth) return;
+        emptied = fitCanvas(graph, graph.getContext('2d'), box.clientWidth, box.clientHeight) || emptied;
+        stage.graphs = Math.max(stage.graphs, box.offsetTop + box.parentElement.offsetTop + box.offsetHeight);
+    });
+    if (emptied && introStart !== null) draw(); // now, or it would be empty for a frame
+    wake();
 }
 
 function pxToLogicX_global(px, scale, offset) {
-    const canvas = document.getElementById('dynagraph-canvas');
-    if (!canvas) return 0;
-    return (px - canvas.clientWidth / 2 - offset) / scale;
+    return (px - stage.w / 2 - offset) / scale;
 }
 
 function syncStateToLimitsUI() {
-    const dynaW = document.getElementById('dynagraph-canvas').clientWidth;
+    const dynaW = stage.w;
     if (!dynaW) return;
 
     const setVal = (id, val) => {
@@ -473,7 +520,7 @@ function syncStateToLimitsUI() {
 }
 
 function applyLimitFromUI(minId, maxId, scaleKey, offsetKey) {
-    const dynaW = document.getElementById('dynagraph-canvas').clientWidth;
+    const dynaW = stage.w;
     const minVal = parseFloat(document.getElementById(minId).value);
     const maxVal = parseFloat(document.getElementById(maxId).value);
     if (!isNaN(minVal) && !isNaN(maxVal) && maxVal > minVal) {
@@ -503,7 +550,6 @@ function initTuneMenu() {
                 applyLimitFromUI('limit-in-min', 'limit-in-max', 'scaleInput', 'offsetIn');
                 applyLimitFromUI('limit-out-min', 'limit-out-max', 'scaleF', 'offsetOut');
                 applyLimitFromUI('limit-comp-min', 'limit-comp-max', 'scaleH', 'offsetComp');
-                render();
                 scheduleSave();
             });
         });
@@ -514,12 +560,10 @@ function initTuneMenu() {
         });
         document.getElementById('trace-opacity-slider').addEventListener('input', (e) => {
             State.options.traceOpacity = parseFloat(e.target.value);
-            render();
             scheduleSave();
         });
         document.getElementById('sample-opacity-slider').addEventListener('input', (e) => {
             State.options.sampleOpacity = parseFloat(e.target.value);
-            render();
             scheduleSave();
         });
 
@@ -541,18 +585,15 @@ function initTuneMenu() {
 
         document.getElementById('sample-start-input').addEventListener('change', (e) => {
             State.options.samplingStartVal = e.target.value !== '' ? parseFloat(e.target.value) : null;
-            render();
             scheduleSave();
         });
         document.getElementById('sample-end-input').addEventListener('change', (e) => {
             State.options.samplingEndVal = e.target.value !== '' ? parseFloat(e.target.value) : null;
-            render();
             scheduleSave();
         });
         document.getElementById('sample-interval-input').addEventListener('change', (e) => {
             State.options.samplingExactInterval = e.target.value !== '' ? parseFloat(e.target.value) : null;
             updateDensitySlider();
-            render();
             scheduleSave();
         });
         updateDensitySlider();
@@ -564,7 +605,6 @@ function initTuneMenu() {
                     State.functions[key].isJS = false;
                 });
                 compileMath();
-                render();
             }
             updateUIFromState();
             syncStateToLimitsUI();
@@ -600,7 +640,6 @@ function initTuneMenu() {
                 State.functions[editingJSKey].jsCode = '';
                 updateUIFromState();
                 compileMath();
-                render();
                 scheduleSave();
             }
             jsModal.classList.add('hidden');
@@ -615,7 +654,6 @@ function initTuneMenu() {
             State.functions[editingJSKey].jsCode = jsTextarea.value;
             updateUIFromState();
             compileMath();
-            render();
             scheduleSave();
         }
         jsModal.classList.add('hidden');
@@ -658,11 +696,11 @@ function initUI() {
             }
         });
         document.addEventListener('fullscreenchange', () => {
-            const icon = btnFullscreen.querySelector('span');
+            const icon = btnFullscreen.querySelector('.icon');
             if (document.fullscreenElement) {
-                icon.textContent = 'fullscreen_exit';
+                setIcon(icon, 'fullscreen_exit');
             } else {
-                icon.textContent = 'fullscreen';
+                setIcon(icon, 'fullscreen');
             }
         });
     }
@@ -682,7 +720,7 @@ function initUI() {
             if (box && box.classList.contains('compact-mode')) {
                 const isExpanding = !box.classList.contains('expanded');
                 if (isExpanding) {
-                    const controlsWidth = box.id === 'box-h' ? 56 : 136;
+                    const controlsWidth = box.querySelector('.func-controls').offsetWidth;
                     box.style.setProperty('--slide-content-x', `-${controlsWidth}px`);
                     box.style.setProperty('--slide-toggle-x', `-${controlsWidth}px`);
                 }
@@ -720,10 +758,7 @@ function initUI() {
             State.options.darkMode = !State.options.darkMode;
             if (State.options.darkMode) document.body.classList.add('dark-mode');
             else document.body.classList.remove('dark-mode');
-            btnDark.classList.toggle('active', State.options.darkMode);
-            const iconSpan = btnDark.querySelector('.material-symbols-outlined');
-            if (iconSpan) iconSpan.textContent = State.options.darkMode ? 'dark_mode' : 'light_mode';
-            render();
+            setIcon(btnDark.querySelector('.icon'), State.options.darkMode ? 'dark_mode' : 'light_mode');
             scheduleSave();
         });
     }
@@ -744,7 +779,6 @@ function initUI() {
             State.options.fullLabels = !State.options.fullLabels;
             btnLabels.classList.toggle('active', State.options.fullLabels);
             updateUIFromState();
-            render();
             scheduleSave();
         });
     }
@@ -755,25 +789,12 @@ function initUI() {
         if (boxEl && key !== 'h') {
             const selectFunc = () => {
                 State.selectedFunction = key;
-                document.querySelectorAll('.function-box').forEach(c => c.classList.remove('selected'));
-                if (State.linkInputs && (key === 'f' || key === 'g')) {
-                    const boxF = document.getElementById('box-f');
-                    const boxG = document.getElementById('box-g');
-                    if (boxF) boxF.classList.add('selected');
-                    if (boxG) boxG.classList.add('selected');
-                } else {
-                    boxEl.classList.add('selected');
-                }
+                ['f', 'g'].forEach(k => document.getElementById(`box-${k}`).classList.toggle('selected', isSelected(k)));
             };
             boxEl.addEventListener('mousedown', selectFunc);
             boxEl.addEventListener('touchstart', selectFunc, { passive: true });
             boxEl.addEventListener('focusin', selectFunc);
 
-            if (State.linkInputs && (key === 'f' || key === 'g')) {
-                boxEl.classList.add('selected');
-            } else if (State.selectedFunction === key) {
-                boxEl.classList.add('selected');
-            }
         }
 
         const inputEl = document.getElementById(`input-${key}`);
@@ -781,12 +802,14 @@ function initUI() {
             State.functions[key].expr = e.target.value;
             compileMath();
             clearTraces();
+            updateUIFromState();
         });
 
         const nameEl = document.getElementById(`name-${key}`);
         if (nameEl) {
             nameEl.addEventListener('input', (e) => {
                 State.functions[key].name = e.target.value;
+                updateUIFromState();
             });
         }
 
@@ -849,6 +872,7 @@ function initUI() {
                     return;
                 }
                 State.functions[key].enabled = !State.functions[key].enabled;
+                if (innerKey()) setCompose('off'); // one of the two is gone
                 updateUIFromState();
                 clearTraces();
             });
@@ -872,6 +896,8 @@ function initUI() {
         }
     });
 
+    Wires.init();
+
     // Options
 
     const btnSync = document.getElementById('btn-sync');
@@ -894,7 +920,6 @@ function initUI() {
             State.options.compConnection = currentBtn.getAttribute('data-val');
             compBtns.forEach(b => b.classList.remove('active'));
             currentBtn.classList.add('active');
-            render();
             scheduleSave();
         });
     });
@@ -935,7 +960,6 @@ function initUI() {
                     cartContainer.classList.add('hidden');
                 }
             }
-            render();
             scheduleSave();
         });
     }
@@ -993,7 +1017,7 @@ function initUI() {
             const fx = px / box.clientWidth;
             const fy = 1 - (py / box.clientHeight);
 
-            const dynaW = canvas.clientWidth;
+            const dynaW = stage.w;
             const dynaCenterPx_X = fx * dynaW;
             const dynaCenterPx_Y = fy * dynaW;
 
@@ -1022,13 +1046,8 @@ function initUI() {
 
     // Reset View
     const resetView = () => {
-        State.view.offsetIn = 0;
-        State.view.offsetOut = 0;
-        State.view.offsetComp = 0;
-        State.view.scaleInput = 40;
-        State.view.scaleF = 40;
-        State.view.scaleG = 40;
-        State.view.scaleH = 40;
+        Motion.glideTo(State.view, { offsetIn: 0, offsetOut: 0, offsetComp: 0, offsetY: 0, scaleInput: 40, scaleF: 40, scaleG: 40, scaleH: 40 });
+        Object.assign(State.options, { dist12: 150, dist23: 150, spacingSet: false });
         State.inputs.f = 1.0;
         State.inputs.g = 1.0;
         clearTraces();
@@ -1052,7 +1071,7 @@ function initUI() {
     let hintTimeout = null;
     function hideHint() {
         const hintEl = document.getElementById('hint-overlay');
-        if (hintEl) hintEl.style.opacity = '0';
+        if (hintEl) hintEl.classList.add('gone');
 
         // Collapse detailed hints when hiding
         const detailed = document.getElementById('detailed-hints');
@@ -1064,7 +1083,7 @@ function initUI() {
     }
     function showHint() {
         const hintEl = document.getElementById('hint-overlay');
-        if (hintEl) hintEl.style.opacity = '1';
+        if (hintEl) hintEl.classList.remove('gone');
         if (hintTimeout) clearTimeout(hintTimeout);
 
         const detailed = document.getElementById('detailed-hints');
@@ -1109,34 +1128,7 @@ function initUI() {
         });
     }
 
-    // Color Picker Modal
-    const modal = document.getElementById('color-palette-modal');
-    modal.querySelector('.close-btn').addEventListener('click', () => {
-        modal.classList.add('hidden');
-    });
-
-    const swatchesContainer = document.getElementById('color-swatches');
-    State.palette.forEach(color => {
-        const swatch = document.createElement('div');
-        swatch.className = 'swatch';
-        swatch.style.backgroundColor = color;
-        swatch.addEventListener('click', () => {
-            if (activeColorTarget) {
-                State.functions[activeColorTarget].color = color;
-                document.getElementById(`indicator-${activeColorTarget}`).style.backgroundColor = color;
-                modal.classList.add('hidden');
-                clearTraces();
-            }
-        });
-        swatchesContainer.appendChild(swatch);
-    });
-
     setupCanvasInteractions();
-}
-
-function openColorPicker(targetKey) {
-    activeColorTarget = targetKey;
-    document.getElementById('color-palette-modal').classList.remove('hidden');
 }
 
 // Math Evaluation
@@ -1153,6 +1145,7 @@ function compileMath() {
             func.compiled = null;
         }
     });
+    wake();
 }
 
 function evalFunc(key, x) {
@@ -1187,15 +1180,10 @@ function setupCanvasInteractions() {
         const x = e.clientX - rect.left;
 
         const targetAxes = getPanTarget(y);
-        if (targetAxes.includes('in') && State.selectedFunction && State.selectedFunction !== 'h') {
+        const selected = innerKey() || State.selectedFunction;
+        if (targetAxes.includes('in') && startsAt(selected)) {
             const newLogicX = pxToLogicX(x, State.view.scaleInput, State.view.offsetIn);
-            State.inputs[State.selectedFunction] = newLogicX;
-            if (State.linkInputs && State.selectedFunction === 'f') {
-                State.inputs.g = newLogicX;
-            } else if (State.linkInputs && State.selectedFunction === 'g') {
-                State.inputs.f = newLogicX;
-            }
-            updateUIFromState();
+            Motion.glideTo(State.inputs, State.linkInputs ? { f: newLogicX, g: newLogicX } : { [selected]: newLogicX }, 440);
             clearTraces();
         }
     });
@@ -1229,28 +1217,15 @@ function setupCanvasInteractions() {
 
 // Transform utilities
 function logicXToPx(logicX, scale, offset = 0) {
-    return canvas.clientWidth / 2 + (logicX * scale) + offset;
+    return stage.w / 2 + (logicX * scale) + offset;
 }
 
 function pxToLogicX(px, scale, offset = 0) {
-    return (px - offset - canvas.clientWidth / 2) / scale;
+    return (px - offset - stage.w / 2) / scale;
 }
 
 function getPanTarget(y) {
-    const rect = canvas.getBoundingClientRect();
-    const h = rect.height;
-    const centerY = h / 2 + (State.view.offsetY || 0);
-    const numAxes = (State.functions.h.enabled && (State.functions.f.enabled || State.functions.g.enabled)) ? 3 : 2;
-
-    let y1, y2, y3;
-    if (numAxes === 2) {
-        y1 = centerY - State.options.dist12 / 2;
-        y2 = centerY + State.options.dist12 / 2;
-    } else {
-        y2 = centerY;
-        y1 = y2 - State.options.dist12;
-        y3 = y2 + State.options.dist23;
-    }
+    const { numAxes, y1, y2, y3 } = axisLayout();
 
     const maxHit = 40;
 
@@ -1302,14 +1277,13 @@ function getCartesianHoverTarget(e) {
 
     const isFg = hoverBox.id === 'cartesian-box-fg';
     const isH = hoverBox.id === 'cartesian-box-h';
-    const isBoth = State.functions.h.enabled;
 
     const px = e.clientX - hoverBoxRect.left;
     const py = e.clientY - hoverBoxRect.top;
     const w = hoverBox.clientWidth;
     const h = hoverBox.clientHeight;
 
-    const dynaW = canvas.clientWidth;
+    const dynaW = stage.w;
     const scaleKeyX = isFg ? 'scaleInput' : 'scaleF';
     const offsetKeyX = isFg ? 'offsetIn' : 'offsetOut';
     const scaleKeyY = isFg ? 'scaleF' : 'scaleH';
@@ -1326,12 +1300,12 @@ function getCartesianHoverTarget(e) {
     const clamp = (v, max) => Math.max(0, Math.min(max, v));
 
     if (isFg) {
-        if (State.functions.f.enabled) {
+        if (startsAt('f')) {
             const pxF = logicToPxX(State.inputs.f, minLogicX, maxLogicX, w);
             const pyF = clamp(logicToPxY(0, minLogicY, maxLogicY, h), h);
             if (Math.hypot(px - pxF, py - pyF) < 12) return { type: 'input', box: hoverBox.id, target: 'f' };
         }
-        if (State.functions.g.enabled && !State.linkInputs) {
+        if (startsAt('g') && !(State.linkInputs && startsAt('f'))) {
             const pxG = logicToPxX(State.inputs.g, minLogicX, maxLogicX, w);
             const pyG = clamp(logicToPxY(0, minLogicY, maxLogicY, h), h);
             if (Math.hypot(px - pxG, py - pyG) < 12) return { type: 'input', box: hoverBox.id, target: 'g' };
@@ -1454,7 +1428,7 @@ function handleCartesianMove(e) {
             const rect = box.getBoundingClientRect();
             const px = e.clientX - rect.left;
 
-            const dynaW = canvas.clientWidth;
+            const dynaW = stage.w;
             const minLogicX = (0 - dynaW / 2 - State.view[offsetKeyX]) / State.view[scaleKeyX];
             const maxLogicX = (dynaW - dynaW / 2 - State.view[offsetKeyX]) / State.view[scaleKeyX];
 
@@ -1469,7 +1443,7 @@ function handleCartesianMove(e) {
 
             const keysToTrace = State.linkInputs ? ['f', 'g'] : [targetKey];
             keysToTrace.forEach(k => {
-                if (State.functions[k].enabled && State.functions[k].trace) {
+                if (startsAt(k) && State.functions[k].trace) {
                     const res = evalFunc(k, newLogicX);
                     const traces = State.traces[k];
                     const lastTrace = traces[traces.length - 1];
@@ -1481,8 +1455,8 @@ function handleCartesianMove(e) {
                         traces.push({ in: newLogicX, out: res });
                         if (traces.length > State.options.traceLength) traces.shift();
 
-                        if (State.functions.h.enabled) {
-                            const resH = evalFunc('h', res);
+                        if (outerKey()) {
+                            const resH = evalFunc(outerKey(), res);
                             State.traces[`h_${k}`].push({ in: res, out: resH });
                             if (State.traces[`h_${k}`].length > State.options.traceLength) State.traces[`h_${k}`].shift();
                         }
@@ -1510,7 +1484,7 @@ function handleCartesianMove(e) {
             if (newW < 50) newW = 50;
             if (newH < 50) newH = 50;
 
-            if (State.functions.h.enabled) {
+            if (outerKey()) {
                 const otherKey = isFg ? 'h' : 'fg';
                 const otherW = State.cartesianDimensions[otherKey].w;
                 const otherH = State.cartesianDimensions[otherKey].h;
@@ -1555,12 +1529,12 @@ function handleCartesianMove(e) {
 
             if (State.cartDragState.target === 'axis-x') {
                 const ratio = Math.exp(dx * 0.01);
-                const w2 = canvas.clientWidth / 2;
+                const w2 = stage.w / 2;
                 const startScale = State.cartDragState.startScaleX;
                 const startOffset = State.cartDragState.startOffsetX;
 
                 const minLogic = (0 - w2 - startOffset) / startScale;
-                const maxLogic = (canvas.clientWidth - w2 - startOffset) / startScale;
+                const maxLogic = (stage.w - w2 - startOffset) / startScale;
                 const anchorLogic = Math.max(minLogic, Math.min(maxLogic, 0));
 
                 let newScale = startScale * ratio;
@@ -1571,12 +1545,12 @@ function handleCartesianMove(e) {
                 State.view[offsetKeyX] = startOffset + anchorLogic * (startScale - newScale);
             } else if (State.cartDragState.target === 'axis-y') {
                 const ratio = Math.exp(-dy * 0.01);
-                const w2 = canvas.clientWidth / 2;
+                const w2 = stage.w / 2;
                 const startScale = State.cartDragState.startScaleY;
                 const startOffset = State.cartDragState.startOffsetY;
 
                 const minLogic = (0 - w2 - startOffset) / startScale;
-                const maxLogic = (canvas.clientWidth - w2 - startOffset) / startScale;
+                const maxLogic = (stage.w - w2 - startOffset) / startScale;
                 const anchorLogic = Math.max(minLogic, Math.min(maxLogic, 0));
 
                 let newScale = startScale * ratio;
@@ -1592,8 +1566,8 @@ function handleCartesianMove(e) {
             const offsetKeyY = isFg ? 'offsetOut' : 'offsetComp';
 
             const box = document.getElementById(State.cartDragState.box);
-            const dynaDx = dx * (canvas.clientWidth / box.clientWidth);
-            const dynaDy = dy * (canvas.clientWidth / box.clientHeight);
+            const dynaDx = dx * (stage.w / box.clientWidth);
+            const dynaDy = dy * (stage.w / box.clientHeight);
 
             State.view[offsetKeyX] = State.cartDragState.startOffsetX + dynaDx;
             State.view[offsetKeyY] = State.cartDragState.startOffsetY - dynaDy;
@@ -1774,22 +1748,13 @@ function handleCartesianTouchUp(e) {
 // Interaction Handlers (Simplified for Plan implementation)
 function handlePointerDown(e) {
     if (e.button !== 0) return; // Left click only
+    Motion.stopGlide();
+    document.getElementById('hint-overlay').classList.add('gone');
     const rect = canvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
 
-    const centerY = canvas.clientHeight / 2 + (State.view.offsetY || 0);
-    const numAxes = (State.functions.h.enabled && (State.functions.f.enabled || State.functions.g.enabled)) ? 3 : 2;
-
-    let y1, y2, y3;
-    if (numAxes === 2) {
-        y1 = centerY - State.options.dist12 / 2;
-        y2 = centerY + State.options.dist12 / 2;
-    } else {
-        y2 = centerY;
-        y1 = y2 - State.options.dist12;
-        y3 = y2 + State.options.dist23;
-    }
+    const { numAxes, y1, y2, y3 } = axisLayout();
 
     const hitRadius = 20;
     const hitArea = 40; // larger area for picking an axis to resize
@@ -1823,6 +1788,7 @@ function handlePointerDown(e) {
                     State.dragState.spacingTarget = 'all';
                 }
             }
+            takeSpacing();
             State.dragState.startSpacing12 = State.options.dist12;
             State.dragState.startSpacing23 = State.options.dist23;
             State.dragState.startOffsetY = State.view.offsetY || 0;
@@ -1863,9 +1829,9 @@ function handlePointerDown(e) {
         const pxF = logicXToPx(State.inputs.f, State.view.scaleInput, State.view.offsetIn);
         const pxG = logicXToPx(State.inputs.g, State.view.scaleInput, State.view.offsetIn);
 
-        if (State.functions.f.enabled && Math.abs(x - pxF) < hitRadius) {
+        if (startsAt('f') && Math.abs(x - pxF) < hitRadius) {
             hit = 'f';
-        } else if (State.functions.g.enabled && Math.abs(x - pxG) < hitRadius && !State.linkInputs) {
+        } else if (startsAt('g') && Math.abs(x - pxG) < hitRadius && !(State.linkInputs && startsAt('f'))) {
             hit = 'g';
         }
 
@@ -1905,18 +1871,7 @@ function handlePointerMove(e) {
         State.hoverState.x = x;
         State.hoverState.y = y;
         // Handle hovering logic
-        const centerY = canvas.clientHeight / 2 + (State.view.offsetY || 0);
-        const numAxes = (State.functions.h.enabled && (State.functions.f.enabled || State.functions.g.enabled)) ? 3 : 2;
-
-        let y1, y2, y3;
-        if (numAxes === 2) {
-            y1 = centerY - State.options.dist12 / 2;
-            y2 = centerY + State.options.dist12 / 2;
-        } else {
-            y2 = centerY;
-            y1 = y2 - State.options.dist12;
-            y3 = y2 + State.options.dist23;
-        }
+        const { numAxes, y1, y2, y3 } = axisLayout();
 
         const hitRadius = 20;
         const hitArea = 40;
@@ -1961,9 +1916,9 @@ function handlePointerMove(e) {
         } else if (Math.abs(y - y1) < hitRadius) {
             const pxF = logicXToPx(State.inputs.f, State.view.scaleInput, State.view.offsetIn);
             const pxG = logicXToPx(State.inputs.g, State.view.scaleInput, State.view.offsetIn);
-            if (State.functions.f.enabled && Math.abs(x - pxF) < hitRadius) {
+            if (startsAt('f') && Math.abs(x - pxF) < hitRadius) {
                 newHoverTarget = 'f';
-            } else if (State.functions.g.enabled && Math.abs(x - pxG) < hitRadius && !State.linkInputs) {
+            } else if (startsAt('g') && Math.abs(x - pxG) < hitRadius && !(State.linkInputs && startsAt('f'))) {
                 newHoverTarget = 'g';
             }
         }
@@ -2005,7 +1960,7 @@ function handlePointerMove(e) {
         // Add trace point
         const keysToTrace = State.linkInputs ? ['f', 'g'] : [State.dragState.target];
         keysToTrace.forEach(k => {
-            if (State.functions[k].enabled && State.functions[k].trace) {
+            if (startsAt(k) && State.functions[k].trace) {
                 const res = evalFunc(k, newLogicX);
                 const traces = State.traces[k];
                 const lastTrace = traces[traces.length - 1];
@@ -2017,8 +1972,8 @@ function handlePointerMove(e) {
                     traces.push({ in: newLogicX, out: res });
                     if (traces.length > State.options.traceLength) traces.shift();
 
-                    if (State.functions.h.enabled) {
-                        const resH = evalFunc('h', res);
+                    if (outerKey()) {
+                        const resH = evalFunc(outerKey(), res);
                         State.traces[`h_${k}`].push({ in: res, out: resH });
                         if (State.traces[`h_${k}`].length > State.options.traceLength) State.traces[`h_${k}`].shift();
                     }
@@ -2036,7 +1991,7 @@ function handlePointerMove(e) {
             const dy = y - State.dragState.startY;
             let target = State.dragState.spacingTarget;
             let delta = 0;
-            const centerY = canvas.clientHeight / 2 + (State.view.offsetY || 0);
+            const { centerY } = axisLayout();
 
             if (target === 'all') {
                 delta = Math.abs(y - centerY) - Math.abs(State.dragState.startY - centerY);
@@ -2064,10 +2019,10 @@ function handlePointerMove(e) {
             if (newScale < 1e-15) newScale = 1e-15;
             if (newScale > 1e15) newScale = 1e15;
 
-            const w2 = canvas.clientWidth / 2;
+            const w2 = stage.w / 2;
             const getAnchorLogic = (startOffset) => {
                 const minLogic = (0 - w2 - startOffset) / State.dragState.startScale;
-                const maxLogic = (canvas.clientWidth - w2 - startOffset) / State.dragState.startScale;
+                const maxLogic = (stage.w - w2 - startOffset) / State.dragState.startScale;
                 return Math.max(minLogic, Math.min(maxLogic, 0));
             };
 
@@ -2152,17 +2107,7 @@ function handleTouchDown(e) {
         State.pinchState.initialOffsetComp = State.view.offsetComp;
         State.pinchState.initialOffsetComp = State.view.offsetComp;
 
-        const canvasCenterY = canvas.clientHeight / 2 + (State.view.offsetY || 0);
-        const numAxes = (State.functions.h.enabled && (State.functions.f.enabled || State.functions.g.enabled)) ? 3 : 2;
-        let axisY1, axisY2, axisY3;
-        if (numAxes === 2) {
-            axisY1 = canvasCenterY - State.options.dist12 / 2;
-            axisY2 = canvasCenterY + State.options.dist12 / 2;
-        } else {
-            axisY2 = canvasCenterY;
-            axisY1 = axisY2 - State.options.dist12;
-            axisY3 = axisY2 + State.options.dist23;
-        }
+        const { numAxes, y1: axisY1, y2: axisY2, y3: axisY3, centerY: canvasCenterY } = axisLayout();
 
         if (Math.abs(dy) > Math.abs(dx) * 1.5) {
             // Vertical pinch (spacing)
@@ -2179,6 +2124,7 @@ function handleTouchDown(e) {
             } else {
                 State.pinchState.spacingTarget = 'all';
             }
+            takeSpacing();
             State.pinchState.initialSpacing12 = State.options.dist12;
             State.pinchState.initialSpacing23 = State.options.dist23;
         } else {
@@ -2245,7 +2191,7 @@ function handleTouchMove(e) {
             if (newScale > 1e15) newScale = 1e15;
 
             const centerX = (x1 + x2) / 2;
-            const w2 = canvas.clientWidth / 2;
+            const w2 = stage.w / 2;
             const logicIn = (State.pinchState.initialX - State.pinchState.initialOffsetIn - w2) / State.pinchState.initialScale;
             const logicOut = (State.pinchState.initialX - State.pinchState.initialOffsetOut - w2) / State.pinchState.initialScale;
             const logicComp = (State.pinchState.initialX - State.pinchState.initialOffsetComp - w2) / State.pinchState.initialScale;
@@ -2300,425 +2246,338 @@ function handleWheel(e) {
     clearTimeout(State.scrollState.timer);
     State.scrollState.timer = setTimeout(() => {
         State.scrollState.activeAxes = [];
+        wake();
     }, 150);
 }
 
 // Rendering
 
-const getThemeColor = (colorName) => {
-    const isDark = State.options.darkMode;
-    switch (colorName) {
-        case 'text': return isDark ? '#e0e0e0' : '#333333';
-        case 'bg': return isDark ? '#0f0e15' : '#ffffff';
-        case 'border': return isDark ? '#332f40' : '#e0e0e0';
-        case 'grid': return isDark ? '#454056' : '#b0b0b0';
-        case 'grid-faint': return isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)';
-        case 'outline': return isDark ? '#0f0e15' : 'white';
-        case 'halo': return 'rgba(255, 255, 255, 0.85)';
-        default: return colorName;
-    }
+const COLORS = {
+    dark: { text: '#e0e0e0', muted: '#8f889f', bg: '#0f0e15', panel: '#16141f', border: '#332f40', grid: '#454056', 'grid-faint': 'rgba(190,178,240,0.07)', outline: '#0f0e15', axis: '#8a839c', 'axis-moving': '#5b5568' },
+    light: { text: '#333333', muted: '#77737f', bg: '#ffffff', panel: '#ffffff', border: '#dcdae2', grid: '#b0adb8', 'grid-faint': 'rgba(40,30,80,0.06)', outline: '#ffffff', axis: '#8b8794', 'axis-moving': '#c0bdc8' }
 };
+const ACTIVE_GREEN = '#80e535';
+const getThemeColor = name => COLORS[State.options.darkMode ? 'dark' : 'light'][name] || name;
 
-function render() {
-    const w = canvas.clientWidth;
-    const h = canvas.clientHeight;
+// The canvas is drawn only when something has changed; when all is still, nothing runs.
+const stage = { w: 0, h: 0, graphs: 0 };
+let dirty = true;
+let frameAsked = false;
+let introStart = null;
 
-    ctx.clearRect(0, 0, w, h);
-    ctx.setLineDash([]);
-
-    // Determine axes positions
-    const numAxes = (State.functions.h.enabled && (State.functions.f.enabled || State.functions.g.enabled)) ? 3 : 2;
-    const centerY = h / 2 + (State.view.offsetY || 0);
-
-    let y1, y2, y3;
-    if (numAxes === 2) {
-        y1 = centerY - State.options.dist12 / 2;
-        y2 = centerY + State.options.dist12 / 2;
-    } else {
-        y2 = centerY;
-        y1 = y2 - State.options.dist12;
-        y3 = y2 + State.options.dist23;
-    }
-
-    const isAxisActive = (name) => {
-        if (State.cartDragState.active && State.cartDragState.type === 'axis') {
-            const isFg = State.cartDragState.box === 'cartesian-box-fg';
-            const tgt = State.cartDragState.target;
-            if (isFg) {
-                if (tgt === 'axis-x' && name === 'input') return true;
-                if (tgt === 'axis-y' && name === 'output') return true;
-            } else {
-                if (tgt === 'axis-x' && name === 'output') return true;
-                if (tgt === 'axis-y' && name === 'comp') return true;
-            }
-        }
-
-        const h = State.dragState.active ? State.dragState.axisTarget : State.hoverState.axisTarget;
-        if (!h || h === 'pan' || h === 'spacing') return false;
-        if (h === 'all') return true;
-        if (h === 'in_out' && (name === 'input' || name === 'output')) return true;
-        if (h === 'out_comp' && (name === 'output' || name === 'comp')) return true;
-        return h === name;
-    };
-
-    const isScrolled = (name) => {
-        if (State.dragState.active && State.dragState.axisTarget === 'pan') {
-            return State.dragState.panTargetAxes.includes(name);
-        }
-        return State.scrollState.activeAxes.includes(name);
-    }
-
-    // Draw Axes
-    if (numAxes === 2) {
-        drawAxis(y1, "IN", State.view.scaleInput, isAxisActive('input'), State.view.offsetIn, isScrolled('in'));
-        drawAxis(y2, "OUT", State.view.scaleF, isAxisActive('output'), State.view.offsetOut, isScrolled('out'));
-    } else {
-        drawAxis(y1, "IN 1", State.view.scaleInput, isAxisActive('input'), State.view.offsetIn, isScrolled('in'));
-        drawAxis(y2, "OUT 1 / IN 2", State.view.scaleF, isAxisActive('output'), State.view.offsetOut, isScrolled('out'));
-        drawAxis(y3, "OUT 2", State.view.scaleH, isAxisActive('comp'), State.view.offsetComp, isScrolled('comp'));
-    }
-
-    // Draw vertical double-sided arrow for spacing resize highlighting
-    if (State.hoverState.axisTarget === 'spacing' || State.dragState.axisTarget === 'spacing' || State.pinchState.axisTarget === 'spacing') {
-        let isRight = false;
-        if (State.dragState.active) isRight = State.dragState.startX > canvas.clientWidth / 2;
-        else if (State.hoverState.axisTarget === 'spacing') isRight = State.hoverState.x > canvas.clientWidth / 2;
-
-        const edgeX = isRight ? canvas.clientWidth - 20 : 20;
-
-        let target = State.hoverState.spacingTarget;
-        if (State.dragState.active) target = State.dragState.spacingTarget;
-        if (State.pinchState.active && State.pinchState.axisTarget === 'spacing') target = State.pinchState.spacingTarget;
-
-        let topY, botY;
-        let isMoveArrows = false;
-        if (target === 'pan') {
-            topY = y1;
-            botY = (numAxes === 3) ? y3 : y2;
-            isMoveArrows = true;
-        } else if (target === 'all') {
-            topY = y1;
-            botY = (numAxes === 3) ? y3 : y2;
-        } else if (target === 'top') {
-            topY = y1;
-            botY = y2;
-        } else if (target === 'bottom') {
-            topY = y2;
-            botY = y3;
-        } else {
-            topY = y1;
-            botY = y2;
-        }
-
-        ctx.strokeStyle = '#80e535';
-        ctx.lineWidth = 1.5;
-
-        if (isMoveArrows) {
-            ctx.beginPath();
-            ctx.moveTo(edgeX, topY);
-            ctx.lineTo(edgeX, topY - 30);
-            ctx.stroke();
-
-            ctx.beginPath();
-            ctx.moveTo(edgeX - 5, topY - 20);
-            ctx.lineTo(edgeX, topY - 30);
-            ctx.lineTo(edgeX + 5, topY - 20);
-            ctx.stroke();
-
-            ctx.beginPath();
-            ctx.moveTo(edgeX, botY);
-            ctx.lineTo(edgeX, botY + 30);
-            ctx.stroke();
-
-            ctx.beginPath();
-            ctx.moveTo(edgeX - 5, botY + 20);
-            ctx.lineTo(edgeX, botY + 30);
-            ctx.lineTo(edgeX + 5, botY + 20);
-            ctx.stroke();
-        } else {
-            ctx.beginPath();
-            ctx.moveTo(edgeX, topY);
-            ctx.lineTo(edgeX, botY);
-            ctx.stroke();
-
-            ctx.beginPath();
-            ctx.moveTo(edgeX - 5, topY + 10);
-            ctx.lineTo(edgeX, topY);
-            ctx.lineTo(edgeX + 5, topY + 10);
-            ctx.stroke();
-
-            ctx.beginPath();
-            ctx.moveTo(edgeX - 5, botY - 10);
-            ctx.lineTo(edgeX, botY);
-            ctx.lineTo(edgeX + 5, botY - 10);
-            ctx.stroke();
-        }
-    }
-
-    let lastCompY = null;
-    const activeKeys = ['g', 'f'].filter(k => State.functions[k].enabled);
-    const renderedHKeys = [];
-
-    const labelsToDraw = [];
-
-    // Draw Functions
-
-    // First draw samples and traces
-    activeKeys.forEach(key => {
-        const inputX = State.inputs[key];
-        const outX = evalFunc(key, inputX);
-        const color = State.functions[key].color;
-        const compColor = shadeColor(color, 20); // Lighter shaded color for h
-
-        const scaleIn = State.view.scaleInput;
-        const scaleOut = State.view[key === 'f' ? 'scaleF' : 'scaleG'];
-        const scaleH = State.view.scaleH;
-
-        // Sampling
-        if (State.functions[key].sampling) {
-            drawSamples(key, inputX, y1, y2, y3, scaleIn, scaleOut, scaleH, color, compColor, State.view.offsetIn, State.view.offsetOut, State.view.offsetComp);
-        }
-
-        // Traces
-        if (State.functions[key].trace) {
-            drawTraces(State.traces[key], y1, y2, y3, scaleIn, scaleOut, scaleH, color, compColor, key, State.view.offsetIn, State.view.offsetOut, State.view.offsetComp);
-
-            // Draw h traces
-            if (State.functions.h.enabled) {
-                drawTraces(State.traces[`h_${key}`], y2, y3, y3, scaleOut, scaleH, scaleH, compColor, compColor, `h_${key}`, State.view.offsetIn, State.view.offsetOut, State.view.offsetComp, color);
-            }
-        }
-    });
-
-    // Pre-calculate positions and label sizes to detect overlap
-    const positions = {};
-    activeKeys.forEach(k => {
-        const inX = State.inputs[k];
-        const outX = evalFunc(k, inX);
-        const color = State.functions[k].color;
-
-        let labelTop = formatVal(inX, State.view.scaleInput);
-        let labelColor = color;
-        if (State.linkInputs && activeKeys.length === 2) {
-            if (k === 'g') {
-                labelTop = null;
-            } else {
-                labelColor = mixColors(State.functions.f.color, State.functions.g.color);
-            }
-        }
-
-        const labelBottom = State.options.fullLabels ? [
-            { text: State.functions[k].name || k, color: color },
-            { text: '(', color: getThemeColor('text') },
-            { text: formatVal(inX, State.view.scaleInput), color: color },
-            { text: ')', color: getThemeColor('text') },
-            { text: ' = ', color: getThemeColor('text') },
-            { text: formatVal(outX, State.view.scaleF), color: color }
-        ] : formatVal(outX, State.view.scaleF);
-
-        positions[k] = {
-            in: logicXToPx(inX, State.view.scaleInput, State.view.offsetIn),
-            out: logicXToPx(outX, State.view[k === 'f' ? 'scaleF' : 'scaleG'], State.view.offsetOut),
-            labelTop,
-            labelColor,
-            labelBottom,
-            widthIn: measureLabelWidth(ctx, labelTop),
-            widthOut: measureLabelWidth(ctx, labelBottom)
-        };
-        if (State.functions.h.enabled && !isNaN(outX)) {
-            const outH = evalFunc('h', outX);
-            const compColor = shadeColor(color, 20);
-            const labelHBottom = State.options.fullLabels ? [
-                { text: State.functions.h.name || 'h', color: compColor },
-                { text: '(', color: getThemeColor('text') },
-                { text: State.functions[k].name || k, color: color },
-                { text: '(', color: getThemeColor('text') },
-                { text: formatVal(inX, State.view.scaleInput), color: color },
-                { text: '))', color: getThemeColor('text') },
-                { text: ' = ', color: getThemeColor('text') },
-                { text: State.functions.h.name || 'h', color: compColor },
-                { text: '(', color: getThemeColor('text') },
-                { text: formatVal(outX, State.view.scaleF), color: color },
-                { text: ')', color: getThemeColor('text') },
-                { text: ' = ', color: getThemeColor('text') },
-                { text: formatVal(outH, State.view.scaleH), color: compColor }
-            ] : formatVal(outH, State.view.scaleH);
-
-            positions[k].comp = logicXToPx(outH, State.view.scaleH, State.view.offsetComp);
-            positions[k].labelHBottom = labelHBottom;
-            positions[k].widthComp = measureLabelWidth(ctx, labelHBottom);
-        }
-    });
-
-    // Then draw main points and collect labels
-    activeKeys.forEach(key => {
-        const inputX = State.inputs[key];
-        const outX = evalFunc(key, inputX);
-        const color = State.functions[key].color;
-        const compColor = shadeColor(color, 20);
-
-        const scaleIn = State.view.scaleInput;
-        const scaleOut = State.view[key === 'f' ? 'scaleF' : 'scaleG'];
-        const scaleH = State.view.scaleH;
-
-        const inEl = document.getElementById(`in-val-${key}`);
-        const outEl = document.getElementById(`out-val-${key}`);
-
-        if (inEl) {
-            const val = formatVal(inputX, State.view.scaleInput);
-            if (inEl.getAttribute('data-val') !== val) {
-                inEl.innerText = val;
-                inEl.setAttribute('data-val', val);
-            }
-            if (inEl.style.color !== color) inEl.style.color = color;
-        }
-        if (outEl) {
-            const val = formatVal(outX, State.view.scaleF);
-            if (outEl.getAttribute('data-val') !== val) {
-                outEl.innerText = val;
-                outEl.setAttribute('data-val', val);
-            }
-            if (outEl.style.color !== color) outEl.style.color = color;
-        }
-
-        let splitMode = null;
-        if (State.linkInputs && activeKeys.length === 2) {
-            splitMode = key === 'g' ? 'left' : 'right';
-        }
-
-        let labelTopAnchor = 'bottom';
-        let labelTopOffset = -10;
-        let labelBottomAnchor = 'top';
-        let labelBottomOffset = 15;
-
-        if (key === 'g' && activeKeys.includes('f')) {
-            const wIn = (positions.g.widthIn + positions.f.widthIn) / 2 + 10;
-            if (Math.abs(positions.g.in - positions.f.in) < wIn) {
-                labelTopAnchor = 'top';
-                labelTopOffset = 10;
-            }
-            const wOut = (positions.g.widthOut + positions.f.widthOut) / 2 + 10;
-            if (Math.abs(positions.g.out - positions.f.out) < wOut) {
-                labelBottomAnchor = 'bottom';
-                labelBottomOffset = -15;
-            }
-        }
-
-        let labelTop = positions[key].labelTop;
-        let labelColor = positions[key].labelColor;
-        const labelBottom = positions[key].labelBottom;
-
-        let isHovered = State.hoverState.target === key || State.dragState.target === key;
-        if (State.linkInputs && activeKeys.length === 2 && ['f', 'g'].includes(key) &&
-            (['f', 'g'].includes(State.hoverState.target) || ['f', 'g'].includes(State.dragState.target))) {
-            isHovered = true;
-        }
-
-        const conn = State.options.compConnection;
-        const isCompEnabled = State.functions.h.enabled;
-        const show12 = !isCompEnabled || (conn === '2_to_3' || conn === 'both');
-
-        drawDynagraphPair(inputX, outX, y1, y2, scaleIn, scaleOut, State.view.offsetIn, State.view.offsetOut, color, true, false, {
-            labelTop, labelBottom, labelsToDraw, splitMode,
-            anchorIn: labelTopAnchor, labelOffsetIn: labelTopOffset,
-            anchorOut: labelBottomAnchor, labelOffsetOut: labelBottomOffset,
-            isHovered: isHovered,
-            labelColor: labelColor,
-            skipLine: !show12
-        });
-
-        if (!isNaN(outX)) {
-            renderedHKeys.push(key);
-            const outH = evalFunc('h', outX);
-            const isHovered = false;
-
-            const inHEl = document.getElementById(`in-val-h-${key}`);
-            const outHEl = document.getElementById(`out-val-h-${key}`);
-            if (inHEl) {
-                const val = formatVal(outX, scaleOut);
-                if (inHEl.getAttribute('data-val') !== val) {
-                    inHEl.innerText = val;
-                    inHEl.setAttribute('data-val', val);
-                }
-                if (inHEl.style.display !== 'block') inHEl.style.display = 'block';
-                if (inHEl.style.color !== color) inHEl.style.color = color;
-            }
-            if (outHEl && !isNaN(outH)) {
-                const val = formatVal(outH, State.view.scaleH);
-                if (outHEl.getAttribute('data-val') !== val) {
-                    outHEl.innerText = val;
-                    outHEl.setAttribute('data-val', val);
-                }
-                if (outHEl.style.display !== 'block') outHEl.style.display = 'block';
-                if (outHEl.style.color !== compColor) outHEl.style.color = compColor;
-            } else if (outHEl) {
-                if (outHEl.style.display !== 'none') outHEl.style.display = 'none';
-            }
-
-            if (State.functions.h.enabled) {
-                let labelHBottomAnchor = 'top';
-                let labelHBottomOffset = 15;
-                if (key === 'g' && activeKeys.includes('f') && positions.g.comp !== undefined && positions.f.comp !== undefined) {
-                    const wComp = (positions.g.widthComp + positions.f.widthComp) / 2 + 10;
-                    if (Math.abs(positions.g.comp - positions.f.comp) < wComp) {
-                        labelHBottomAnchor = 'bottom';
-                        labelHBottomOffset = -15;
-                    }
-                }
-
-                const labelHTop = null; // Prevent double rendering since f/g already draws bottom label
-                const labelHBottom = positions[key].labelHBottom;
-
-                const conn = State.options.compConnection;
-                const show23 = (conn === '2_to_3' || conn === 'both');
-                const show13 = (conn === '1_to_3' || conn === 'both');
-
-                if (show23) {
-                    drawDynagraphPair(outX, outH, y2, y3, scaleOut, scaleH, State.view.offsetOut, State.view.offsetComp, compColor, true, true, {
-                        labelTop: labelHTop, labelBottom: labelHBottom, labelsToDraw, isHovered, parentColor: color,
-                        anchorOut: labelHBottomAnchor, labelOffsetOut: labelHBottomOffset
-                    });
-                }
-                if (show13) {
-                    const passLabels = !show23;
-                    drawDynagraphPair(inputX, outH, y1, y3, scaleIn, scaleH, State.view.offsetIn, State.view.offsetComp, passLabels ? compColor : color, true, true, {
-                        labelBottom: passLabels ? labelHBottom : null,
-                        labelsToDraw: passLabels ? labelsToDraw : null,
-                        isHovered, parentColor: color,
-                        anchorOut: labelHBottomAnchor, labelOffsetOut: labelHBottomOffset,
-                        skipInputPoint: true
-                    });
-                }
-            }
-        }
-    });
-
-    // Hide any h elements that were not rendered this frame
-    ['f', 'g'].forEach(key => {
-        if (!renderedHKeys.includes(key)) {
-            const inHEl = document.getElementById(`in-val-h-${key}`);
-            const outHEl = document.getElementById(`out-val-h-${key}`);
-            if (inHEl && inHEl.style.display !== 'none') inHEl.style.display = 'none';
-            if (outHEl && outHEl.style.display !== 'none') outHEl.style.display = 'none';
-        }
-    });
-
-    labelsToDraw.forEach(fn => fn());
-
-    scheduleSave();
-
-    if (State.options.cartesianMode) {
-        renderCartesian();
-    }
-    const advancedTuneOptions = document.getElementById('advanced-tune-options');
-    if (advancedTuneOptions && !advancedTuneOptions.classList.contains('hidden')) {
-        syncStateToLimitsUI();
-    }
-    requestAnimationFrame(render);
+function wake() {
+    dirty = true;
+    askFrame();
 }
 
-function renderCartesian() {
-    // Cartesian implementation placeholder
+function askFrame() {
+    if (frameAsked) return;
+    frameAsked = true;
+    requestAnimationFrame(frame);
+}
+
+function frame(time) {
+    frameAsked = false;
+    if (introStart === null) return;
+    Motion.step(time);
+    if (dirty || Motion.busy()) {
+        dirty = false;
+        draw();
+        scheduleSave();
+    }
+    const pulsing = drawPulses(time);
+    if (dirty || pulsing || Motion.busy()) askFrame();
+}
+
+// Where the axes are right now, also halfway through a change
+function axisLayout() {
+    const third = Motion.get('third');
+    const mix = (a, b) => a + (b - a) * third;
+    const top = Motion.get('graphs') * stage.graphs;
+    const room = stage.h - top;
+    const centerY = top + room / 2 + (State.view.offsetY || 0);
+    let { dist12, dist23 } = State.options;
+    if (!State.options.spacingSet) {
+        const span = mix(dist12, dist12 + dist23);
+        const fit = Math.max(0.3, Math.min(1.3, (room - 130) / span));
+        dist12 *= fit;
+        dist23 *= fit;
+    }
+    return {
+        numAxes: hasThirdAxis() ? 3 : 2,
+        centerY, dist12, dist23,
+        y1: centerY - mix(dist12 / 2, dist12),
+        y2: centerY + mix(dist12 / 2, 0),
+        y3: centerY + mix(dist12 / 2 + dist23, dist23)
+    };
+}
+
+// From the automatic spacing to one chosen by hand, without a jump
+function takeSpacing() {
+    const { dist12, dist23 } = axisLayout();
+    Object.assign(State.options, { dist12, dist23, spacingSet: true });
+}
+
+// Say where every moving value should be; Motion takes it there
+let shownOuter = null;
+let shownLink = '';
+function aimMotion() {
+    const outer = outerKey();
+    if (outer) shownOuter = outer;
+
+    const wait = introStart === null ? 0 : Math.max(0, introStart + 700 - performance.now());
+    ['f', 'g'].forEach((k, i) => {
+        Motion.aim(k, startsAt(k) ? 1 : 0, { delay: wait + (wait ? i * 140 : 0), duration: wait ? 620 : 440 });
+        Motion.aim(`samples_${k}`, State.functions[k].sampling && startsAt(k) ? 1 : 0, { delay: wait && wait + 400, duration: 700 });
+    });
+    Motion.aim('axes', 1, { duration: 1000 });
+    Motion.aim('third', hasThirdAxis() ? 1 : 0, { delay: wait && wait / 2 });
+    Motion.aim('graphs', State.options.cartesianMode ? 1 : 0);
+
+    const link = `${State.options.compose}|${State.options.compConnection}`;
+    if (link !== shownLink) {
+        shownLink = link;
+        if (outer) Motion.set('link', 0);
+    }
+    Motion.aim('link', hasThirdAxis() ? 1 : 0, { delay: hasThirdAxis() ? wait + 260 : 0, duration: hasThirdAxis() ? 520 : 200 });
+}
+
+const secondColor = key => shownOuter === 'h' ? shadeColor(State.functions[key].color, 20) : State.functions[shownOuter].color;
+
+// Write a live value in a function box, only when it changes
+function showValue(id, value, color) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const visible = value !== null;
+    if (el.hidden === visible) el.hidden = !visible;
+    if (!visible) return;
+    if (el.dataset.val !== value) {
+        el.textContent = value;
+        el.dataset.val = value;
+    }
+    if (el.dataset.color !== color) {
+        el.style.color = color;
+        el.dataset.color = color;
+    }
+}
+
+function draw() {
+    aimMotion();
+
+    ctx.clearRect(0, 0, stage.w, stage.h);
+    ctx.setLineDash([]);
+
+    const layout = axisLayout();
+    const { numAxes, y1, y2, y3 } = layout;
+    const { view, options } = State;
+    const third = Motion.get('third');
+    const axes = Motion.get('axes');
+    const outer = shownOuter;
+    const link = Motion.get('link');
+    const inner = innerKey();
+
+    // Axes
+    const thirdName = inner ? [`OUT ${nameOf(inner)} / IN ${nameOf(outer)}`, `OUT ${nameOf(outer)}`] : ['OUT 1 / IN 2', 'OUT 2'];
+    const two = numAxes === 2;
+    drawAxis(y1, two || inner ? 'IN' : 'IN 1', view.scaleInput, isAxisActive('input'), view.offsetIn, isScrolled('in'), axes);
+    drawAxis(y2, two ? 'OUT' : thirdName[0], view.scaleF, isAxisActive('output'), view.offsetOut, isScrolled('out'), axes);
+    if (third > 0) drawAxis(y3, thirdName[1], view.scaleH, isAxisActive('comp'), view.offsetComp, isScrolled('comp'), Math.min(axes, third));
+    drawSpacingHandle(layout);
+
+    const shown = ['g', 'f'].filter(k => Motion.get(k) > 0);
+    const active = ['g', 'f'].filter(startsAt);
+    const linked = State.linkInputs && active.length === 2;
+    const conn = options.compConnection;
+    const show12 = numAxes === 2 || conn !== '1_to_3';
+    const show23 = conn !== '1_to_3';
+    const show13 = conn !== '2_to_3';
+
+    // Samples and traces lie under everything else
+    shown.forEach(key => {
+        const color = State.functions[key].color;
+        const compColor = outer ? secondColor(key) : color;
+        const args = [y1, y2, y3, view.scaleInput, view.scaleF, view.scaleH, color, compColor];
+        if (Motion.get(`samples_${key}`) > 0) drawSamples(key, State.inputs[key], ...args, view.offsetIn, view.offsetOut, view.offsetComp);
+        if (State.functions[key].trace && startsAt(key)) drawTraces(State.traces[key], ...args, key, view.offsetIn, view.offsetOut, view.offsetComp);
+    });
+
+    // Values, labels and their places
+    const places = {};
+    shown.forEach(key => {
+        const text = getThemeColor('text');
+        const inX = State.inputs[key];
+        const outX = evalFunc(key, inX);
+        const color = State.functions[key].color;
+        const inText = formatVal(inX, view.scaleInput);
+        const outText = formatVal(outX, view.scaleF);
+
+        const p = places[key] = {
+            inX, outX, color,
+            labelTop: linked && key === 'g' ? null : inText,
+            labelColor: linked ? mixColors(State.functions.f.color, State.functions.g.color) : color,
+            labelBottom: options.fullLabels ? [
+                { text: nameOf(key), color }, { text: '(', color: text }, { text: inText, color }, { text: ') = ', color: text }, { text: outText, color }
+            ] : outText
+        };
+        p.widthIn = measureLabelWidth(ctx, p.labelTop);
+        p.widthOut = measureLabelWidth(ctx, p.labelBottom);
+        p.in = labelX(logicXToPx(inX, view.scaleInput, view.offsetIn), p.widthIn);
+        p.out = labelX(logicXToPx(outX, view.scaleF, view.offsetOut), p.widthOut);
+
+        showValue(`in-val-${key}`, inText, color);
+        showValue(`out-val-${key}`, outText, color);
+
+        if (outer && !isNaN(outX)) {
+            const compColor = secondColor(key);
+            p.outH = evalFunc(outer, outX);
+            const compText = formatVal(p.outH, view.scaleH);
+            p.labelComp = options.fullLabels ? [
+                { text: nameOf(outer), color: compColor }, { text: '(', color: text }, { text: nameOf(key), color }, { text: '(', color: text }, { text: inText, color },
+                { text: ')) = ', color: text }, { text: nameOf(outer), color: compColor }, { text: '(', color: text }, { text: outText, color }, { text: ') = ', color: text },
+                { text: compText, color: compColor }
+            ] : compText;
+            p.widthComp = measureLabelWidth(ctx, p.labelComp);
+            p.comp = labelX(logicXToPx(p.outH, view.scaleH, view.offsetComp), p.widthComp);
+        }
+    });
+
+    // Boxes of the second step
+    ['f', 'g'].forEach(key => {
+        const p = numAxes === 3 && startsAt(key) ? places[key] : null;
+        const usable = p && !isNaN(p.outX);
+        const first = usable && (inner ? formatVal(p.inX, view.scaleInput) : formatVal(p.outX, view.scaleF));
+        showValue(`in-val-h-${key}`, usable ? first : null, usable && p.color);
+        showValue(`out-val-h-${key}`, usable && !isNaN(p.outH) ? formatVal(p.outH, view.scaleH) : null, usable && secondColor(key));
+    });
+    if (inner && places[inner]) {
+        const p = places[inner];
+        showValue(`in-val-${outer}`, formatVal(p.outX, view.scaleF), p.color);
+        showValue(`out-val-${outer}`, formatVal(p.outH ?? NaN, view.scaleH), secondColor(inner));
+    }
+
+    // Arrows and points
+    const labels = [];
+    pulses.length = 0;
+    shown.forEach(key => {
+        const p = places[key];
+        const grow = Motion.get(key);
+        const split = linked ? (key === 'g' ? 'left' : 'right') : null;
+        const crowded = (at, width) => key === 'g' && places.f && places.f[at] !== undefined && Math.abs(places.g[at] - places.f[at]) < (places.g[width] + places.f[width]) / 2 + 10;
+        const touched = [State.hoverState.target, State.dragState.target];
+
+        drawDynagraphPair(p.inX, p.outX, y1, y2, view.scaleInput, view.scaleF, view.offsetIn, view.offsetOut, p.color, true, false, {
+            labelTop: p.labelTop, labelBottom: p.labelBottom, labelColor: p.labelColor, labelsToDraw: labels, splitMode: split,
+            anchorIn: crowded('in', 'widthIn') ? 'top' : 'bottom', labelOffsetIn: crowded('in', 'widthIn') ? 18 : -18,
+            anchorOut: crowded('out', 'widthOut') ? 'bottom' : 'top', labelOffsetOut: crowded('out', 'widthOut') ? -16 : 22,
+            isHovered: touched.includes(key) || (linked && touched.some(k => k === 'f' || k === 'g')),
+            skipLine: !show12, grow, pulse: 0
+        });
+
+        if (!outer || link === 0 || grow < 1 || isNaN(p.outX)) return;
+        const compColor = secondColor(key);
+        const comp = {
+            parentColor: p.color, labelsToDraw: labels, labelBottom: p.labelComp, grow: link,
+            anchorOut: crowded('comp', 'widthComp') ? 'bottom' : 'top', labelOffsetOut: crowded('comp', 'widthComp') ? -16 : 22
+        };
+        if (show23) drawDynagraphPair(p.outX, p.outH, y2, y3, view.scaleF, view.scaleH, view.offsetOut, view.offsetComp, compColor, true, true, { ...comp, pulse: 1 });
+        if (show13) {
+            drawDynagraphPair(p.inX, p.outH, y1, y3, view.scaleInput, view.scaleH, view.offsetIn, view.offsetComp, show23 ? p.color : compColor, true, true, {
+                ...comp, labelsToDraw: show23 ? null : labels, skipInputPoint: true, pulse: show23 ? null : 0
+            });
+        }
+    });
+    labels.forEach(fn => fn());
+
+    if (options.cartesianMode) renderCartesian();
+    const tune = document.getElementById('advanced-tune-options');
+    if (tune && !tune.classList.contains('hidden')) syncStateToLimitsUI();
+}
+
+function isAxisActive(name) {
+    const cart = State.cartDragState;
+    if (cart.active && cart.type === 'axis') {
+        const pair = cart.box === 'cartesian-box-fg' ? ['input', 'output'] : ['output', 'comp'];
+        if (name === pair[cart.target === 'axis-x' ? 0 : 1]) return true;
+    }
+    const target = State.dragState.active ? State.dragState.axisTarget : State.hoverState.axisTarget;
+    if (target === 'all') return true;
+    if (target === 'in_out') return name === 'input' || name === 'output';
+    if (target === 'out_comp') return name === 'output' || name === 'comp';
+    return target === name;
+}
+
+function isScrolled(name) {
+    if (State.dragState.active && State.dragState.axisTarget === 'pan') return State.dragState.panTargetAxes.includes(name);
+    return State.scrollState.activeAxes.includes(name);
+}
+
+// The double arrow at the edge while the distance between the axes changes
+function drawSpacingHandle({ numAxes, y1, y2, y3 }) {
+    const { hoverState, dragState, pinchState } = State;
+    if (![hoverState, dragState, pinchState].some(s => s.axisTarget === 'spacing')) return;
+
+    let right = false;
+    if (dragState.active) right = dragState.startX > stage.w / 2;
+    else if (hoverState.axisTarget === 'spacing') right = hoverState.x > stage.w / 2;
+    const x = right ? stage.w - 20 : 20;
+
+    let target = hoverState.spacingTarget;
+    if (dragState.active) target = dragState.spacingTarget;
+    if (pinchState.active && pinchState.axisTarget === 'spacing') target = pinchState.spacingTarget;
+
+    const last = numAxes === 3 ? y3 : y2;
+    const top = target === 'bottom' ? y2 : y1;
+    const bottom = target === 'top' ? y2 : target === 'bottom' ? y3 : last;
+    const tip = (y, dir) => {
+        ctx.moveTo(x - 5, y - dir * 10);
+        ctx.lineTo(x, y);
+        ctx.lineTo(x + 5, y - dir * 10);
+    };
+
+    ctx.strokeStyle = ACTIVE_GREEN;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    if (target === 'pan') {
+        ctx.moveTo(x, top); ctx.lineTo(x, top - 30); tip(top - 30, -1);
+        ctx.moveTo(x, bottom); ctx.lineTo(x, bottom + 30); tip(bottom + 30, 1);
+    } else {
+        ctx.moveTo(x, top); ctx.lineTo(x, bottom); tip(top, -1); tip(bottom, 1);
+    }
+    ctx.stroke();
+}
+
+// A light that runs along the arrows, from the input to the last output. It has its own canvas,
+// so the graph itself is not drawn again for it.
+const pulses = [];
+let pulsesShown = false;
+function drawPulses(time) {
+    const wanted = State.options.animations && !Motion.still() && pulses.length > 0;
+    if (!wanted && !pulsesShown) return false;
+    pulseCtx.clearRect(0, 0, stage.w, stage.h);
+    pulsesShown = wanted;
+    if (!wanted) return false;
+
+    const steps = 1 + Math.max(...pulses.map(p => p.step));
+    const travel = 900;
+    const now = time % (steps * travel + 900);
+    pulseCtx.lineCap = 'round';
+    pulseCtx.lineWidth = 2.5;
+    pulses.forEach(p => {
+        const t = (now - p.step * travel) / travel;
+        if (t <= 0 || t >= 1.25) return;
+        const at = u => [p.x1 + (p.x2 - p.x1) * u, p.y1 + (p.y2 - p.y1) * u];
+        const [ax, ay] = at(Math.max(0, t - 0.25));
+        const [bx, by] = at(Math.min(1, t));
+        const light = pulseCtx.createLinearGradient(ax, ay, bx, by);
+        light.addColorStop(0, withAlpha(p.color, 0));
+        light.addColorStop(1, State.options.darkMode ? '#ffffff' : p.color);
+        pulseCtx.strokeStyle = light;
+        pulseCtx.beginPath();
+        pulseCtx.moveTo(ax, ay);
+        pulseCtx.lineTo(bx, by);
+        pulseCtx.stroke();
+    });
+    return true;
 }
 
 function calculateStep(logicWidth, pixelWidth) {
@@ -2736,355 +2595,271 @@ function calculateStep(logicWidth, pixelWidth) {
     return step;
 }
 
-function drawAxis(y, label, scale, isHovered = false, offset = 0, isScrolled = false) {
-    const w = canvas.clientWidth;
+function drawAxis(y, label, scale, isHovered = false, offset = 0, isScrolled = false, grow = 1) {
+    const w = stage.w;
+    const reach = w / 2 * grow;
+    if (reach < 1) return;
 
-    const normalColor = State.options.darkMode ? '#aaaaaa' : '#777777';
-    const scrolledColor = State.options.darkMode ? '#555555' : '#aaaaaa';
-    const paleGreen = 'rgba(128, 229, 53, 0.4)';
-    const axisColor = isHovered ? '#80e535' : (isScrolled ? scrolledColor : (State.options.dragPanActive ? paleGreen : normalColor));
-
-    // Line
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(w, y);
-    ctx.strokeStyle = axisColor;
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    // Ticks
-    const startX = pxToLogicX(0, scale, offset);
-    const endX = pxToLogicX(w, scale, offset);
-
-    // Dynamic tick spacing for infinite zoom
-    const logicWidth = endX - startX;
-    let step = calculateStep(logicWidth, w);
-
-    const startTick = Math.floor(startX / step) * step;
-
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    ctx.font = '10px "Space Mono"';
-    ctx.fillStyle = getThemeColor('text');
-
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = axisColor;
-    ctx.fillStyle = axisColor;
-
-    for (let x = startTick; x <= endX; x += step) {
-        const px = logicXToPx(x, scale, offset);
-
-        ctx.beginPath();
-        ctx.moveTo(px, y - 5);
-        ctx.lineTo(px, y + 5);
-        ctx.stroke();
-
-        // Format tick labels
-        let labelStr;
-        if (step >= 1) labelStr = Math.round(x).toString();
-        else {
-            const dec = Math.max(0, -Math.floor(Math.log10(step)));
-            labelStr = x.toFixed(dec);
-        }
-        ctx.fillText(labelStr, px, y + 8);
-    }
-
-    // Label
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'bottom';
-    ctx.fillText(label, 10, y - 5);
-}
-function measureLabelWidth(ctx, labelObj) {
-    if (!labelObj) return 0;
-    const segments = Array.isArray(labelObj) ? labelObj : [{ text: labelObj }];
-    ctx.font = 'bold 12px "Space Mono"';
-    let totalW = 0;
-    segments.forEach(seg => {
-        totalW += ctx.measureText(seg.text).width;
-    });
-    return totalW + 16;
-}
-
-function drawLabelBox(ctx, labelObj, x, y, defaultColor, anchor = 'bottom') {
-    const segments = Array.isArray(labelObj) ? labelObj : [{ text: labelObj, color: defaultColor }];
-    ctx.font = 'bold 12px "Space Mono"';
-    let totalW = 0;
-    segments.forEach(seg => {
-        totalW += ctx.measureText(seg.text).width;
-    });
-    const w = totalW + 16;
-    const h = 22;
-
-    let bx = x - w / 2;
-    let by = anchor === 'bottom' ? y - h : y;
+    let color = getThemeColor('axis');
+    if (isHovered) color = ACTIVE_GREEN;
+    else if (isScrolled) color = getThemeColor('axis-moving');
+    else if (State.options.dragPanActive) color = '#80e53588';
 
     ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.1)';
-    ctx.shadowBlur = 4;
-    ctx.shadowOffsetY = 2;
-    ctx.fillStyle = getThemeColor('bg');
+    ctx.globalAlpha = Math.min(1, grow * 1.5);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
+    const line = Math.round(y) + 0.5;
     ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(bx, by, w, h, 4);
-    else ctx.rect(bx, by, w, h);
-    ctx.fill();
-    ctx.restore();
+    ctx.moveTo(w / 2 - reach, line);
+    ctx.lineTo(w / 2 + reach, line);
 
-    ctx.strokeStyle = getThemeColor('border');
+    // Ticks: the spacing follows the zoom, with finer ones in between
+    const startX = pxToLogicX(0, scale, offset);
+    const endX = pxToLogicX(w, scale, offset);
+    const step = calculateStep(endX - startX, w);
+    const decimals = step >= 1 ? 0 : Math.max(0, -Math.floor(Math.log10(step)));
+    const near = px => Math.abs(px - w / 2) <= reach;
+    const first = Math.floor(startX / step);
+    const last = Math.ceil(endX / step);
+
+    for (let i = first; i <= last; i++) {
+        const px = logicXToPx(i * step, scale, offset);
+        if (!near(px)) continue;
+        const reachDown = i === 0 ? 8 : 5;
+        ctx.moveTo(px, line - reachDown);
+        ctx.lineTo(px, line + reachDown);
+    }
+    ctx.stroke();
+
+    ctx.globalAlpha *= 0.5;
+    ctx.beginPath();
+    for (let i = first * 5; i <= last * 5; i++) {
+        if (i % 5 === 0) continue;
+        const px = logicXToPx(i * step / 5, scale, offset);
+        if (!near(px)) continue;
+        ctx.moveTo(px, line - 2.5);
+        ctx.lineTo(px, line + 2.5);
+    }
+    ctx.stroke();
+
+    ctx.globalAlpha = Math.min(1, grow * 1.5);
+    ctx.font = '10px "Space Mono"';
+    ctx.fillStyle = isHovered ? ACTIVE_GREEN : getThemeColor('muted');
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    for (let i = first; i <= last; i++) {
+        const px = logicXToPx(i * step, scale, offset);
+        if (near(px)) ctx.fillText((i * step).toFixed(decimals), px, y + 9);
+    }
+
+    if (grow > 0.9) {
+        ctx.globalAlpha = (grow - 0.9) * 10;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(label, 12, y - 8);
+    }
+    ctx.restore();
+}
+
+const LABEL_FONT = 'bold 12px "Space Mono"';
+
+function measureLabelWidth(ctx, labelObj) {
+    if (!labelObj) return 0;
+    ctx.font = LABEL_FONT;
+    const text = Array.isArray(labelObj) ? labelObj.map(seg => seg.text).join('') : labelObj;
+    return ctx.measureText(text).width + 16;
+}
+
+// Keep a label whole at the edges of the window; one that belongs to a point far outside goes with it
+function labelX(px, width) {
+    const edge = width / 2 + 6;
+    if (px < 0 || px > stage.w || width > stage.w - 12) return px;
+    return Math.max(edge, Math.min(stage.w - edge, px));
+}
+
+function drawLabelBox(ctx, labelObj, x, y, defaultColor, anchor = 'bottom', alpha = 1) {
+    const segments = Array.isArray(labelObj) ? labelObj : [{ text: labelObj, color: defaultColor }];
+    const w = measureLabelWidth(ctx, labelObj);
+    const h = 22;
+    const bx = Math.round(labelX(x, w) - w / 2) + 0.5;
+    const by = Math.round(anchor === 'bottom' ? y - h : y) + 0.5;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(bx, by, w, h, 3);
+    else ctx.rect(bx, by, w, h);
+    ctx.fillStyle = getThemeColor('panel');
+    ctx.fill();
+    const tint = ctx.createLinearGradient(bx, 0, bx + w, 0);
+    tint.addColorStop(0, withAlpha(defaultColor, 0.22));
+    tint.addColorStop(1, withAlpha(defaultColor, 0.05));
+    ctx.fillStyle = tint;
+    ctx.fill();
+    ctx.strokeStyle = withAlpha(defaultColor, 0.45);
     ctx.lineWidth = 1;
     ctx.stroke();
 
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
+    ctx.font = LABEL_FONT;
     let currX = bx + 8;
     segments.forEach(seg => {
         ctx.fillStyle = seg.color || defaultColor;
         ctx.fillText(seg.text, currX, by + h / 2 + 1);
         currX += ctx.measureText(seg.text).width;
     });
+    ctx.restore();
 }
 
+// Half a circle or a whole one: two linked inputs share the same point
+function dot(x, y, r, side = null) {
+    ctx.beginPath();
+    if (side === 'left') ctx.arc(x, y, r, Math.PI / 2, Math.PI * 1.5);
+    else if (side === 'right') ctx.arc(x, y, r, -Math.PI / 2, Math.PI / 2);
+    else ctx.arc(x, y, r, 0, Math.PI * 2);
+}
+
+function cross(x, y, s, side = null) {
+    const left = side === 'right' ? 0 : s;
+    const right = side === 'left' ? 0 : s;
+    ctx.beginPath();
+    ctx.moveTo(x - left, y - left); ctx.lineTo(x, y); ctx.lineTo(x - left, y + left);
+    ctx.moveTo(x + right, y - right); ctx.lineTo(x, y); ctx.lineTo(x + right, y + right);
+    ctx.stroke();
+}
+
+// An input, its output and the arrow between them. opts.grow (0 to 1) draws the arrow only part of the way.
 function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, offsetIn, offsetOut, color, isMain, isComp = false, opts = {}) {
     const {
-        labelTop = null,
-        labelBottom = null,
-        isIntermediate = false,
-        labelColor = null,
-        labelOffsetIn = -10,
-        labelOffsetOut = 15,
-        anchorIn = 'bottom',
-        anchorOut = 'top',
-        isHovered = false,
-        parentColor = null,
-        labelsToDraw = null,
-        customAlpha = null,
-        splitMode = null
+        labelTop = null, labelBottom = null, labelColor = null, labelsToDraw = null,
+        labelOffsetIn = -18, labelOffsetOut = 22, anchorIn = 'bottom', anchorOut = 'top',
+        isHovered = false, parentColor = null, customAlpha = 1, splitMode = null, grow = 1, pulse = null,
+        skipLine = false, skipInputPoint = false
     } = opts;
 
     const pxIn = logicXToPx(logicIn, scaleIn, offsetIn);
     const pxOut = logicXToPx(logicOut, scaleOut, offsetOut);
+    const density = State.options.samplingDensity;
+    const radius = isMain ? 5 : (density > 25 ? 1 : density > 15 ? 1.5 : density > 8 ? 2 : 3);
+    const undefinedHere = isNaN(logicOut);
 
-    const sampleRadius = State.options.samplingDensity > 25 ? 1 : (State.options.samplingDensity > 15 ? 1.5 : (State.options.samplingDensity > 8 ? 2 : 3));
-    const radius = isMain ? 6 : sampleRadius;
-
-    const isOut = isNaN(logicOut);
-    const baseAlpha = customAlpha !== null ? customAlpha : 1.0;
-
-    if (isOut) {
-        if (isComp && parentColor) {
-            const r = isMain ? 6 : sampleRadius;
-            ctx.beginPath();
-            ctx.arc(pxIn, y1, r, 0, Math.PI * 2);
-            ctx.globalAlpha = baseAlpha;
-            ctx.fillStyle = getThemeColor('bg');
-            ctx.fill();
-            ctx.globalAlpha = (isMain ? 1.0 : 0.4) * baseAlpha;
-            ctx.strokeStyle = parentColor;
-            ctx.lineWidth = isMain ? 2 : 1;
-            ctx.stroke();
-
-            ctx.strokeStyle = color;
-            ctx.lineWidth = isMain ? 1.5 : 1;
-            const s = isMain ? 3 : 1.5;
-            if (splitMode === 'left') {
-                ctx.beginPath();
-                ctx.moveTo(pxIn - s, y1 - s); ctx.lineTo(pxIn, y1);
-                ctx.moveTo(pxIn, y1); ctx.lineTo(pxIn - s, y1 + s);
-                ctx.stroke();
-            } else if (splitMode === 'right') {
-                ctx.beginPath();
-                ctx.moveTo(pxIn + s, y1 - s); ctx.lineTo(pxIn, y1);
-                ctx.moveTo(pxIn, y1); ctx.lineTo(pxIn + s, y1 + s);
-                ctx.stroke();
-            } else {
-                ctx.beginPath();
-                ctx.moveTo(pxIn - s, y1 - s); ctx.lineTo(pxIn + s, y1 + s);
-                ctx.moveTo(pxIn + s, y1 - s); ctx.lineTo(pxIn - s, y1 + s);
-                ctx.stroke();
-            }
-        } else {
-            // Out of domain - draw cross at input
-            if (isMain && !isComp) {
-                ctx.fillStyle = color;
-                ctx.globalAlpha = isHovered ? 0.4 : 0.2;
-                ctx.beginPath();
-                if (splitMode === 'left') {
-                    ctx.arc(pxIn, y1, 12, Math.PI / 2, Math.PI * 1.5);
-                } else if (splitMode === 'right') {
-                    ctx.arc(pxIn, y1, 12, -Math.PI / 2, Math.PI / 2);
-                } else {
-                    ctx.arc(pxIn, y1, 12, 0, Math.PI * 2);
-                }
-                ctx.fill();
-
-                ctx.globalAlpha = 1.0;
-                ctx.strokeStyle = getThemeColor('halo');
-                ctx.lineWidth = 2;
-                ctx.stroke();
-            }
-            ctx.globalAlpha = 1.0;
-            ctx.strokeStyle = color;
-            ctx.lineWidth = isMain ? 2 : 1.5;
-            const s = isMain ? 6 : Math.max(1.0, sampleRadius * 1.5);
-            if (splitMode === 'left') {
-                ctx.beginPath();
-                ctx.moveTo(pxIn - s, y1 - s); ctx.lineTo(pxIn, y1);
-                ctx.moveTo(pxIn, y1); ctx.lineTo(pxIn - s, y1 + s);
-                ctx.stroke();
-            } else if (splitMode === 'right') {
-                ctx.beginPath();
-                ctx.moveTo(pxIn + s, y1 - s); ctx.lineTo(pxIn, y1);
-                ctx.moveTo(pxIn, y1); ctx.lineTo(pxIn + s, y1 + s);
-                ctx.stroke();
-            } else {
-                ctx.beginPath();
-                ctx.moveTo(pxIn - s, y1 - s); ctx.lineTo(pxIn + s, y1 + s);
-                ctx.moveTo(pxIn + s, y1 - s); ctx.lineTo(pxIn - s, y1 + s);
-                ctx.stroke();
-            }
-        }
-        ctx.globalAlpha = 1.0;
-        if (isMain && labelsToDraw && labelTop) {
-            labelsToDraw.push(() => {
-                drawLabelBox(ctx, labelTop, pxIn, y1 - 10, labelColor || color, 'bottom');
-            });
-        }
-        return; // don't draw arrow or output
-    }
-
-    // Draw Arrow/Line BEFORE output point so points can cover the line if needed
-    ctx.strokeStyle = color;
-    ctx.fillStyle = color;
-    ctx.lineWidth = isMain ? 2 : 1;
-    ctx.globalAlpha = (isMain ? 1.0 : 0.4) * baseAlpha;
-
-    if (!opts.skipLine) {
-        if (isMain) {
-            // Connect from center to center
-            ctx.beginPath();
-            ctx.moveTo(pxIn, y1);
-            ctx.lineTo(pxOut, y2);
-            ctx.stroke();
-        } else {
-            // For sampling/tracing, just a simple line
-            ctx.beginPath();
-            ctx.moveTo(pxIn, y1);
-            ctx.lineTo(pxOut, y2);
-            ctx.stroke();
-        }
-    }
-
-    // Draw Input point outline
-    if (isMain && !isComp) {
+    // Samples and traces: a thin line and two dots
+    if (!isMain) {
+        ctx.strokeStyle = color;
         ctx.fillStyle = color;
-        ctx.globalAlpha = isHovered ? 0.4 : 0.2;
-        ctx.beginPath();
-        if (splitMode === 'left') {
-            ctx.arc(pxIn, y1, 12, Math.PI / 2, Math.PI * 1.5);
-        } else if (splitMode === 'right') {
-            ctx.arc(pxIn, y1, 12, -Math.PI / 2, Math.PI / 2);
+        ctx.lineWidth = 1;
+        if (undefinedHere) {
+            ctx.globalAlpha = customAlpha;
+            cross(pxIn, y1, Math.max(1, radius * 1.5));
         } else {
-            ctx.arc(pxIn, y1, 12, 0, Math.PI * 2);
+            if (!skipLine) {
+                ctx.globalAlpha = 0.4 * customAlpha;
+                ctx.beginPath();
+                ctx.moveTo(pxIn, y1);
+                ctx.lineTo(pxOut, y2);
+                ctx.stroke();
+            }
+            ctx.globalAlpha = 0.5 * customAlpha;
+            dot(pxIn, y1, radius); ctx.fill();
+            dot(pxOut, y2, radius); ctx.fill();
         }
-        ctx.fill();
+        ctx.globalAlpha = 1;
+        return;
+    }
 
-        ctx.globalAlpha = 1.0;
-        ctx.strokeStyle = getThemeColor('halo');
-        ctx.lineWidth = 2;
+    const appear = Math.min(1, grow * 3);
+    const arrived = Math.max(0, (grow - 0.85) / 0.15);
+    const tipX = pxIn + (pxOut - pxIn) * grow;
+    const tipY = y1 + (y2 - y1) * grow;
+
+    if (!undefinedHere && !skipLine) {
+        const fade = ctx.createLinearGradient(pxIn, y1, pxOut, y2);
+        fade.addColorStop(0, withAlpha(color, 0.35));
+        fade.addColorStop(1, color);
+        ctx.save();
+        if (State.options.darkMode) {
+            ctx.shadowColor = withAlpha(color, 0.7);
+            ctx.shadowBlur = 10;
+        }
+        ctx.strokeStyle = fade;
+        ctx.lineWidth = 1.75;
+        ctx.beginPath();
+        ctx.moveTo(pxIn, y1);
+        ctx.lineTo(tipX, tipY);
         ctx.stroke();
+        ctx.restore();
+        if (grow === 1 && pulse !== null) pulses.push({ x1: pxIn, y1, x2: pxOut, y2, color, step: pulse });
     }
 
-    // Draw Input point
-    if (!opts.skipInputPoint) {
-        if (isComp && parentColor) {
-            ctx.globalAlpha = (isMain ? 1.0 : 0.5) * baseAlpha;
-
-            // Top half
+    // Input: a handle to drag on the first axis, a point in two colours on the second
+    if (!skipInputPoint) {
+        ctx.globalAlpha = appear;
+        if (isComp) {
+            ctx.fillStyle = getThemeColor('bg');
+            dot(pxIn, y1, radius + 2); ctx.fill();
             ctx.fillStyle = parentColor;
-            ctx.beginPath();
-            ctx.arc(pxIn, y1, radius, Math.PI, 0);
-            ctx.fill();
-
-            // Bottom half
+            ctx.beginPath(); ctx.arc(pxIn, y1, radius, Math.PI, 0); ctx.fill();
             ctx.fillStyle = color;
-            ctx.beginPath();
-            ctx.arc(pxIn, y1, radius, 0, Math.PI);
-            ctx.fill();
-
-            if (isMain) {
-                ctx.strokeStyle = getThemeColor('halo');
-                ctx.lineWidth = 3;
-                ctx.beginPath();
-                ctx.arc(pxIn, y1, radius + 1, 0, Math.PI * 2);
-                ctx.stroke();
-            }
+            ctx.beginPath(); ctx.arc(pxIn, y1, radius, 0, Math.PI); ctx.fill();
         } else {
+            const ring = isHovered ? 15 : 12;
+            ctx.fillStyle = withAlpha(color, isHovered ? 0.32 : 0.18);
+            ctx.strokeStyle = withAlpha(color, isHovered ? 1 : 0.6);
+            ctx.lineWidth = 1;
+            dot(pxIn, y1, ring * appear, splitMode); ctx.fill(); ctx.stroke();
             ctx.fillStyle = color;
-            ctx.globalAlpha = (isMain ? 1.0 : 0.5) * baseAlpha;
+            if (!undefinedHere) { dot(pxIn, y1, radius, splitMode); ctx.fill(); }
+        }
+        if (undefinedHere) {
+            ctx.strokeStyle = color;
+            ctx.lineWidth = isComp ? 1.5 : 2;
+            if (isComp) { ctx.fillStyle = getThemeColor('bg'); dot(pxIn, y1, radius); ctx.fill(); }
+            cross(pxIn, y1, isComp ? 3 : 5, splitMode);
+        }
+        ctx.globalAlpha = 1;
+    }
+
+    // Output: the arrow head, then the point it reaches
+    if (!undefinedHere) {
+        const angle = Math.atan2(y2 - y1, pxOut - pxIn);
+        if (!skipLine) {
+            const back = arrived * (radius + 5);
+            const x = tipX - back * Math.cos(angle);
+            const y = tipY - back * Math.sin(angle);
+            const wing = a => ctx.lineTo(x - 9 * Math.cos(angle + a), y - 9 * Math.sin(angle + a));
+            ctx.globalAlpha = appear;
+            ctx.fillStyle = color;
             ctx.beginPath();
-            if (splitMode === 'left') {
-                ctx.arc(pxIn, y1, radius, Math.PI / 2, Math.PI * 1.5);
-            } else if (splitMode === 'right') {
-                ctx.arc(pxIn, y1, radius, -Math.PI / 2, Math.PI / 2);
-            } else {
-                ctx.arc(pxIn, y1, radius, 0, Math.PI * 2);
-            }
+            ctx.moveTo(x, y); wing(-0.42); wing(0.42);
             ctx.fill();
         }
-    }
-
-    // Output point
-    if (isIntermediate) {
-        ctx.fillStyle = color;
-        ctx.globalAlpha = 0.5 * baseAlpha;
-        ctx.beginPath();
-        ctx.arc(pxOut, y2, radius, 0, Math.PI * 2);
-        ctx.fill();
-    } else {
-        ctx.fillStyle = color;
-        ctx.globalAlpha = (isMain ? 1.0 : 0.5) * baseAlpha;
-        ctx.beginPath();
-        ctx.arc(pxOut, y2, radius, 0, Math.PI * 2);
-        ctx.fill();
-
-        if (isMain) {
-            ctx.strokeStyle = getThemeColor('halo');
-            ctx.lineWidth = 3;
-            ctx.beginPath();
-            ctx.arc(pxOut, y2, radius + 1, 0, Math.PI * 2);
-            ctx.stroke();
-
-            // Draw arrow head ON TOP of output circle and outline
-            if (!opts.skipLine) {
-                const angle = Math.atan2(y2 - y1, pxOut - pxIn);
-                const tipX = pxOut - (radius + 2) * Math.cos(angle);
-                const tipY = y2 - (radius + 2) * Math.sin(angle);
-
-                const headlen = 10;
-                ctx.fillStyle = color;
-                ctx.globalAlpha = 1.0;
-                ctx.beginPath();
-                ctx.moveTo(tipX, tipY);
-                ctx.lineTo(tipX - headlen * Math.cos(angle - Math.PI / 6), tipY - headlen * Math.sin(angle - Math.PI / 6));
-                ctx.lineTo(tipX - headlen * Math.cos(angle + Math.PI / 6), tipY - headlen * Math.sin(angle + Math.PI / 6));
-                ctx.lineTo(tipX, tipY);
-                ctx.fill();
-            }
+        if (arrived > 0) {
+            ctx.globalAlpha = arrived;
+            ctx.fillStyle = getThemeColor('bg');
+            dot(pxOut, y2, radius + 3.5); ctx.fill();
+            ctx.strokeStyle = withAlpha(color, 0.7);
+            ctx.lineWidth = 1;
+            dot(pxOut, y2, radius + 3 + (1 - arrived) * 8); ctx.stroke();
+            ctx.fillStyle = color;
+            dot(pxOut, y2, radius); ctx.fill();
         }
+        ctx.globalAlpha = 1;
     }
 
-    if (isMain && labelsToDraw) {
+    if (labelsToDraw) {
         labelsToDraw.push(() => {
-            if (labelTop) drawLabelBox(ctx, labelTop, pxIn, y1 + labelOffsetIn, labelColor || color, anchorIn);
-            if (labelBottom) drawLabelBox(ctx, labelBottom, pxOut, y2 + labelOffsetOut, color, anchorOut);
+            if (labelTop) drawLabelBox(ctx, labelTop, pxIn, y1 + labelOffsetIn, labelColor || color, anchorIn, appear);
+            if (labelBottom && !undefinedHere && arrived > 0) drawLabelBox(ctx, labelBottom, pxOut, y2 + labelOffsetOut, color, anchorOut, arrived);
         });
     }
 }
 
-
 function drawSamples(key, currentX, y1, y2, y3, scaleIn, scaleOut, scaleH, color, compColor, offsetIn, offsetOut, offsetComp) {
     const density = State.options.samplingDensity;
     const pixelsPerSample = 100 / density;
-    const w = canvas.clientWidth;
+    const w = stage.w;
     const logicLeft = pxToLogicX(0, scaleIn, offsetIn);
     const logicRight = pxToLogicX(w, scaleIn, offsetIn);
 
@@ -3097,7 +2872,7 @@ function drawSamples(key, currentX, y1, y2, y3, scaleIn, scaleOut, scaleH, color
         step = Math.max(pixelsPerSample / scaleIn, 0.001);
         startLogic = Math.floor(logicLeft / step) * step;
     }
-    const isCompEnabled = State.functions.h.enabled;
+    const outer = hasThirdAxis() ? outerKey() : null;
     const conn = State.options.compConnection;
 
     ctx.globalAlpha = 0.3;
@@ -3113,21 +2888,24 @@ function drawSamples(key, currentX, y1, y2, y3, scaleIn, scaleOut, scaleH, color
     if (State.options.samplingEndVal !== null && State.options.samplingEndVal < logicRight) {
         maxLogic = State.options.samplingEndVal;
     }
+    // The samples spread out from the point when they are switched on
+    const spread = Motion.get(`samples_${key}`) * (logicRight - logicLeft);
     for (let x = startLogic; x <= maxLogic; x += step) {
         i++;
+        if (Math.abs(x - currentX) > spread) continue;
         if (Math.abs(x - currentX) < 0.001) continue;
 
         const evalX = Math.round(x * 1e7) / 1e7;
         const out = evalFunc(key, evalX);
         if (isNaN(out) && skipRate > 1 && i % skipRate !== 0) continue;
 
-        const show12 = !isCompEnabled || (conn === '2_to_3' || conn === 'both');
+        const show12 = !outer || (conn === '2_to_3' || conn === 'both');
         drawDynagraphPair(x, out, y1, y2, scaleIn, scaleOut, offsetIn, offsetOut, color, false, false, { customAlpha: State.options.sampleOpacity, skipLine: !show12 });
 
         // draw h sample if enabled
-        if (isCompEnabled && key !== 'h' && !isNaN(out)) {
+        if (outer && !isNaN(out)) {
             const evalOut = Math.round(out * 1e7) / 1e7;
-            const hOut = evalFunc('h', evalOut);
+            const hOut = evalFunc(outer, evalOut);
             if (isNaN(hOut) && skipRate > 1 && i % skipRate !== 0) continue;
 
             if (conn === '2_to_3' || conn === 'both') {
@@ -3143,20 +2921,17 @@ function drawSamples(key, currentX, y1, y2, y3, scaleIn, scaleOut, scaleH, color
 
 function drawTraces(traceArray, y1, y2, y3, scaleIn, scaleOut, scaleH, color, compColor, key, offsetIn, offsetOut, offsetComp) {
     if (!traceArray) return;
-    const isCompEnabled = State.functions.h.enabled;
+    const outer = hasThirdAxis() ? outerKey() : null;
     const conn = State.options.compConnection;
 
     traceArray.forEach((pt, idx) => {
-        const offIn = key.startsWith('h_') ? offsetOut : offsetIn;
-        const offOut = key.startsWith('h_') ? offsetComp : offsetOut;
-
         const alpha = (State.options.traceOpacity / 0.5) * 0.8 * (idx / (traceArray.length - 1 || 1));
 
-        const show12 = !isCompEnabled || (conn === '2_to_3' || conn === 'both');
-        drawDynagraphPair(pt.in, pt.out, y1, y2, scaleIn, scaleOut, offIn, offOut, key.startsWith('h_') ? compColor : color, false, false, { customAlpha: alpha, skipLine: !show12 });
+        const show12 = !outer || (conn === '2_to_3' || conn === 'both');
+        drawDynagraphPair(pt.in, pt.out, y1, y2, scaleIn, scaleOut, offsetIn, offsetOut, color, false, false, { customAlpha: alpha, skipLine: !show12 });
 
-        if (isCompEnabled && !key.startsWith('h_')) {
-            const outH = evalFunc('h', pt.out);
+        if (outer) {
+            const outH = evalFunc(outer, pt.out);
             if (conn === '2_to_3' || conn === 'both') {
                 drawDynagraphPair(pt.out, outH, y2, y3, scaleOut, scaleH, offsetOut, offsetComp, compColor, false, false, { customAlpha: alpha });
             }
@@ -3178,7 +2953,7 @@ const formatVal = (v, scale = null) => {
 
     let dec = 2;
     if (scale && typeof canvas !== 'undefined' && canvas && typeof calculateStep !== 'undefined') {
-        const w = canvas.clientWidth;
+        const w = stage.w;
         if (w > 0) {
             const step = calculateStep(w / scale, w);
             if (step < 1) {
@@ -3206,7 +2981,7 @@ function renderCartesian() {
     fgCtx.clearRect(0, 0, wFg, hFg);
     hCtx.clearRect(0, 0, wH, hH);
 
-    const dynaW = canvas.clientWidth;
+    const dynaW = stage.w;
 
     const minLogicX_fg = pxToLogicX(0, State.view.scaleInput, State.view.offsetIn);
     const maxLogicX_fg = pxToLogicX(dynaW, State.view.scaleInput, State.view.offsetIn);
@@ -3274,7 +3049,7 @@ function renderCartesian() {
         const axisColorX = hoverX ? '#80e535' : (State.options.dragPanActive ? 'rgba(128, 229, 53, 0.4)' : getThemeColor('grid'));
         const axisColorY = hoverY ? '#80e535' : (State.options.dragPanActive ? 'rgba(128, 229, 53, 0.4)' : getThemeColor('grid'));
 
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 1;
         if (0 >= minY && 0 <= maxY) {
             ctx.beginPath();
             ctx.strokeStyle = axisColorX;
@@ -3349,7 +3124,7 @@ function renderCartesian() {
     };
 
     drawCartesianAxes(fgCtx, minLogicX_fg, maxLogicX_fg, minLogicY_fg, maxLogicY_fg, wFg, hFg, State.view.scaleInput, State.view.scaleF);
-    if (State.functions.h.enabled) {
+    if (hasThirdAxis()) {
         drawCartesianAxes(hCtx, minLogicX_h, maxLogicX_h, minLogicY_h, maxLogicY_h, wH, hH, State.view.scaleF, State.view.scaleH);
     }
 
@@ -3403,7 +3178,7 @@ function renderCartesian() {
                 ctx.fill();
 
                 ctx.globalAlpha = 1.0;
-                ctx.strokeStyle = getThemeColor('halo');
+                ctx.strokeStyle = getThemeColor('outline');
                 ctx.lineWidth = 1.5;
                 ctx.stroke();
             }
@@ -3441,7 +3216,7 @@ function renderCartesian() {
             ctx.fill();
 
             // Draw output point outline
-            ctx.strokeStyle = getThemeColor('halo');
+            ctx.strokeStyle = getThemeColor('outline');
             ctx.lineWidth = 1.5;
             ctx.beginPath();
             ctx.arc(x0, py, 4.25, 0, Math.PI * 2);
@@ -3657,7 +3432,7 @@ function renderCartesian() {
         ctx.globalAlpha = 1.0;
     };
 
-    const activeKeys = ['g', 'f'].filter(k => State.functions[k].enabled);
+    const activeKeys = ['g', 'f'].filter(startsAt);
 
     activeKeys.forEach(key => {
         const color = State.functions[key].color;
@@ -3665,10 +3440,10 @@ function renderCartesian() {
         if (State.functions[key].trace) drawCartTraces(State.traces[key], fgCtx, minLogicX_fg, maxLogicX_fg, minLogicY_fg, maxLogicY_fg, wFg, hFg, color, false);
     });
 
-    if (State.functions.h.enabled) {
+    if (hasThirdAxis()) {
         activeKeys.forEach(key => {
-            const compColor = shadeColor(State.functions[key].color, 20);
-            if (State.functions[key].sampling) drawCartSamples('h', hCtx, minLogicX_h, maxLogicX_h, minLogicY_h, maxLogicY_h, wH, hH, compColor, false, key, minLogicX_fg, maxLogicX_fg);
+            const compColor = secondColor(key);
+            if (State.functions[key].sampling) drawCartSamples(outerKey(), hCtx, minLogicX_h, maxLogicX_h, minLogicY_h, maxLogicY_h, wH, hH, compColor, false, key, minLogicX_fg, maxLogicX_fg);
             if (State.functions[key].trace) drawCartTraces(State.traces[`h_${key}`], hCtx, minLogicX_h, maxLogicX_h, minLogicY_h, maxLogicY_h, wH, hH, compColor, false);
         });
     }
@@ -3690,12 +3465,12 @@ function renderCartesian() {
         drawCartesianPoint(fgCtx, inX, outY, minLogicX_fg, maxLogicX_fg, minLogicY_fg, maxLogicY_fg, wFg, hFg, color, false, cartLabels, false, splitMode, labelColor, State.view.scaleInput, State.view.scaleF, key);
     });
 
-    if (State.functions.h.enabled) {
+    if (hasThirdAxis()) {
         activeKeys.forEach(key => {
             const inX = State.inputs[key];
             const outY = evalFunc(key, inX);
-            const outH = evalFunc('h', outY);
-            const compColor = shadeColor(State.functions[key].color, 20);
+            const outH = evalFunc(outerKey(), outY);
+            const compColor = secondColor(key);
             drawCartesianPoint(hCtx, outY, outH, minLogicX_h, maxLogicX_h, minLogicY_h, maxLogicY_h, wH, hH, compColor, false, cartLabels, true, null, null, State.view.scaleF, State.view.scaleH, null);
         });
     }
@@ -3703,42 +3478,29 @@ function renderCartesian() {
     cartLabels.forEach(fn => fn());
 }
 
-window.onload = init;
+document.addEventListener('DOMContentLoaded', init);
 
-// PWA Install Logic
-let deferredPrompt;
-window.addEventListener('beforeinstallprompt', (e) => {
-    e.preventDefault();
-    deferredPrompt = e;
-    const installBtn = document.getElementById('install-pwa-btn');
-    if (installBtn) installBtn.classList.remove('hidden');
-});
+// Install: the browser offers it, or on an iPhone it is in the share menu
+{
+    const button = document.getElementById('install-pwa-btn');
+    const installed = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
+    const apple = /iPhone|iPad/.test(navigator.userAgent);
+    let offer = null;
 
-const installBtn = document.getElementById('install-pwa-btn');
-if (installBtn) {
-    installBtn.addEventListener('click', async () => {
-        if (deferredPrompt) {
-            deferredPrompt.prompt();
-            const { outcome } = await deferredPrompt.userChoice;
-            if (outcome === 'accepted') {
-                console.log('User accepted the PWA install prompt');
-            }
-            deferredPrompt = null;
-            installBtn.classList.add('hidden');
-        } else {
-            // Fallback for iOS or if already installed
-            alert("To install this app on your device, tap the Share icon and select 'Add to Home Screen'.");
-        }
+    button.classList.toggle('hidden', installed || !apple);
+    window.addEventListener('beforeinstallprompt', e => {
+        e.preventDefault();
+        offer = e;
+        button.classList.remove('hidden');
     });
-
-    // Check if running in standalone mode (already installed)
-    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
-    if (isStandalone) {
-        installBtn.classList.add('hidden');
-    }
+    window.addEventListener('appinstalled', () => button.classList.add('hidden'));
+    button.addEventListener('click', async () => {
+        if (!offer) {
+            alert("To install this app, tap the Share icon and choose 'Add to Home Screen'.");
+            return;
+        }
+        offer.prompt();
+        if ((await offer.userChoice).outcome === 'accepted') button.classList.add('hidden');
+        offer = null;
+    });
 }
-
-window.addEventListener('appinstalled', (evt) => {
-    console.log('PWA was installed');
-    if (installBtn) installBtn.classList.add('hidden');
-});

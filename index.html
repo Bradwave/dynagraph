@@ -7,29 +7,73 @@
     <title>Dynagraphs</title>
     <link rel="icon" type="image/svg+xml" href="svg/favicon.svg">
     <link rel="manifest" href="manifest.json">
-    <meta name="theme-color" content="#121212">
-    <link rel="apple-touch-icon" href="svg/favicon.svg">
-    <!-- Fonts and Icons -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&display=swap"
-        rel="stylesheet">
-    <link rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" />
+    <meta name="theme-color" content="#0f0e15">
+    <link rel="apple-touch-icon" href="img/icons/icon-192.png">
+    <link rel="preload" href="fonts/SpaceMono-Regular.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="fonts/SpaceMono-Bold.woff2" as="font" type="font/woff2" crossorigin>
 
     <!-- CSS -->
     <link rel="stylesheet" href="css/style.css">
 
     <!-- Math.js for evaluating string expressions -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjs/11.8.0/math.js"></script>
+    <script defer crossorigin="anonymous" src="https://cdnjs.cloudflare.com/ajax/libs/mathjs/11.8.0/math.min.js"></script>
+    <script defer src="js/motion.js"></script>
+    <script defer src="js/wires.js"></script>
+    <script defer src="js/main.js"></script>
 </head>
 
 <body>
+    <script>
+        // The look, before anything is painted
+        {
+            let dark = matchMedia('(prefers-color-scheme: dark)').matches;
+            try { dark = JSON.parse(localStorage.getItem('dynagraph_state')).options.darkMode; } catch (e) { /* first visit */ }
+            document.body.classList.toggle('dark-mode', dark);
+            document.body.classList.add('waiting');
+        }
+    </script>
+    <svg hidden>
+        <symbol id="i-arrow_right_alt" viewBox="0 0 24 24"><path d="M3 12h17M16 8l4 4-4 4"/></symbol>
+        <symbol id="i-chevron_left" viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6"/></symbol>
+        <symbol id="i-keyboard_arrow_right" viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6"/></symbol>
+        <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+        <symbol id="i-visibility" viewBox="0 0 24 24"><path d="M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+        <symbol id="i-visibility_off" viewBox="0 0 24 24"><path d="M4.6 8.6C3.2 10.2 2.5 12 2.5 12S6 18.2 12 18.2c1.6 0 3-.4 4.2-1M9 6.4c.9-.4 1.9-.6 3-.6 6 0 9.5 6.2 9.5 6.2s-.8 1.5-2.4 3.1M4 4l16 16"/></symbol>
+        <symbol id="i-animation" viewBox="0 0 24 24"><circle class="solid" cx="4" cy="12" r="2" opacity=".35"/><circle class="solid" cx="9.2" cy="12" r="2.6" opacity=".6"/><circle class="solid" cx="17" cy="12" r="4.2"/></symbol>
+        <symbol id="i-more_horiz" viewBox="0 0 24 24"><path d="M4 5l4 14M9.3 5l1.5 14M14.7 5l-1.5 14M20 5l-4 14"/><circle class="solid" cx="4" cy="5" r="1.5"/><circle class="solid" cx="9.3" cy="5" r="1.5"/><circle class="solid" cx="14.7" cy="5" r="1.5"/><circle class="solid" cx="20" cy="5" r="1.5"/><circle class="solid" cx="8" cy="19" r="1.5"/><circle class="solid" cx="10.8" cy="19" r="1.5"/><circle class="solid" cx="13.2" cy="19" r="1.5"/><circle class="solid" cx="16" cy="19" r="1.5"/></symbol>
+        <symbol id="i-code" viewBox="0 0 24 24"><path d="M8.5 7l-5 5 5 5M15.5 7l5 5-5 5"/></symbol>
+        <symbol id="i-link" viewBox="0 0 24 24"><circle class="solid" cx="7" cy="8" r="2.6"/><circle class="solid" cx="17" cy="8" r="2.6"/><path d="M7 8h10M4 17.5h16M7 14.5l-3 3 3 3M17 14.5l3 3-3 3"/></symbol>
+        <symbol id="i-drag_pan" viewBox="0 0 24 24"><path d="M12 6v12M8 8.5v7M16 8.5v7M5.5 9l-3 3 3 3M18.5 9l3 3-3 3M2.5 12h19"/></symbol>
+        <symbol id="i-center_focus_strong" viewBox="0 0 24 24"><path d="M4.5 5v5h5M5 9.7a8 8 0 11-.8 4.3"/><circle class="solid" cx="12" cy="12.5" r="1.8"/></symbol>
+        <symbol id="i-fullscreen" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
+        <symbol id="i-fullscreen_exit" viewBox="0 0 24 24"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></symbol>
+        <symbol id="i-settings" viewBox="0 0 24 24"><path d="M3 7h10M17 7h4M3 17h4M11 17h10"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+        <symbol id="i-grid_on" viewBox="0 0 24 24"><path d="M4 3.5V20h16.5M6.5 16.5c5.5 0 4.5-10.5 12.5-11"/></symbol>
+        <symbol id="i-function" viewBox="0 0 24 24"><path d="M4 3.5h16v9.5h-5.5L12 15.5 9.5 13H4zM7.5 8.25h9"/><circle class="solid" cx="12" cy="20" r="1.8"/></symbol>
+        <symbol id="i-motion_mode" viewBox="0 0 24 24"><path d="M5 4l3 3.5M10.5 10.5l6 7M17 12.8l.4 5.6-5.6-.6"/><circle class="solid" cx="9" cy="8.8" r="2"/></symbol>
+        <symbol id="i-light_mode" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/></symbol>
+        <symbol id="i-dark_mode" viewBox="0 0 24 24"><path d="M20 14.5A8.2 8.2 0 119.5 4a6.6 6.6 0 0010.5 10.5z"/></symbol>
+        <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19 12a7 7 0 11-2-4.9M19 4v4h-4"/></symbol>
+        <symbol id="i-arrow_range" viewBox="0 0 24 24"><path d="M4 6v12M20 6v12M7.5 12h9M10 9l-3 3 3 3M14 9l3 3-3 3"/></symbol>
+        <symbol id="i-opacity" viewBox="0 0 24 24"><path d="M12 3.5s6 6 6 10.5a6 6 0 01-12 0c0-4.5 6-10.5 6-10.5z"/></symbol>
+        <symbol id="i-line_start_circle" viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.5"/><path d="M8.5 12H21"/></symbol>
+        <symbol id="i-line_end_circle" viewBox="0 0 24 24"><circle cx="18" cy="12" r="2.5"/><path d="M3 12h12.5"/></symbol>
+        <symbol id="i-linear_scale" viewBox="0 0 24 24"><path d="M3 12h18M6 9v6M12 9v6M18 9v6"/></symbol>
+        <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.8v.2"/></symbol>
+        <symbol id="i-tune" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16M8 4v4M15 10v4M11 16v4"/></symbol>
+        <symbol id="i-delete" viewBox="0 0 24 24"><path d="M5 7h14M9.5 7V4.5h5V7M7 7l.8 12.5h8.4L17 7"/></symbol>
+        <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 20h14"/></symbol>
+        <symbol id="i-cleaning_services" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></symbol>
+        <symbol id="i-chain" viewBox="0 0 24 24"><path d="M4 4.5h16M4 19.5h16M12 7.5v8.5M8.5 12.7l3.5 3.5 3.5-3.5"/></symbol>
+        <symbol id="i-swap" viewBox="0 0 24 24"><path d="M8 19V5M4.5 8.5L8 5l3.5 3.5M16 5v14M12.5 15.5L16 19l3.5-3.5"/></symbol>
+        <symbol id="i-merge" viewBox="0 0 24 24"><path d="M3 5.5c7 0 5 6.5 11 6.5M3 18.5c7 0 5-6.5 11-6.5h6.5M17 8.5l3.5 3.5-3.5 3.5"/></symbol>
+    </svg>
     <div class="app-container">
 
         <!-- Main Canvas Area -->
         <main class="canvas-wrapper">
             <canvas id="dynagraph-canvas"></canvas>
+            <canvas id="pulse-canvas" aria-hidden="true"></canvas>
 
             <div id="cartesian-container" class="cartesian-container hidden">
                 <div class="cartesian-box" id="cartesian-box-fg">
@@ -43,11 +87,11 @@
             <!-- Hints -->
             <div id="hint-overlay" class="hint-overlay">
                 <div class="hint-content">
-                    <span class="hint-desktop">Drag points • Shift+drag to rescale axes • Scroll/drag to pan</span>
-                    <span class="hint-mobile">Drag points • Pinch to rescale axes • 2-finger drag to pan</span>
+                    <span class="hint-desktop">Drag the points • Shift+drag an axis to stretch it</span>
+                    <span class="hint-mobile">Drag the points • Pinch an axis to stretch it</span>
                     <div class="hint-controls">
-                        <button id="install-pwa-btn" class="icon-btn-small" title="Install App" style="color: var(--color-text-main);">
-                            <span class="material-symbols-outlined" style="font-size: 18px;">download</span>
+                        <button id="install-pwa-btn" class="icon-btn-small hidden" title="Install App" style="color: var(--color-text-main);">
+                            <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
                         </button>
                         <a href="https://github.com/Bradwave/dynagraph" target="_blank" class="github-link"
                             title="View Source on GitHub">
@@ -58,35 +102,25 @@
                             </svg>
                         </a>
                         <div class="hint-divider"></div>
-                        <button id="show-more-hints-btn" class="icon-btn-small" title="Expand Info"><span
-                                class="material-symbols-outlined">keyboard_arrow_right</span></button>
-                        <button id="close-hints-btn" class="icon-btn-small" title="Close"><span
-                                class="material-symbols-outlined">close</span></button>
+                        <button id="show-more-hints-btn" class="icon-btn-small" title="Expand Info"><svg class="icon" aria-hidden="true"><use href="#i-keyboard_arrow_right"/></svg></button>
+                        <button id="close-hints-btn" class="icon-btn-small" title="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
                     </div>
                 </div>
                 <div id="detailed-hints" class="detailed-hints hidden">
                     <div class="detailed-hints-inner">
-                        <hr style="margin: 8px 0; border-color: rgba(255,255,255,0.1)">
-                        <ul
-                            style="text-align: left; padding-left: 20px; margin: 0; line-height: 1.4; padding-bottom: 4px;">
-                            <li><strong>Rescale & Resize:</strong> <code>shift</code> or <span
-                                    class="material-symbols-outlined"
-                                    style="font-size:12px;vertical-align:-2px;">drag_pan</span> to resize cartesian /
+                        <hr>
+                        <ul>
+                            <li><strong>Rescale & Resize:</strong> <code>shift</code> or <svg class="icon" aria-hidden="true"><use href="#i-drag_pan"/></svg> to resize cartesian /
                                 rescale dynagraph axes.</li>
-                            <li><strong>Composition:</strong> 3rd axis shows h(f(x)) or h(g(x)).</li>
-                            <li><strong>Cartesian View:</strong> Toggle <span class="material-symbols-outlined"
-                                    style="font-size:12px;vertical-align:-2px;">grid_on</span> for 2D graphs.</li>
-                            <li><strong>Linking:</strong> Toggle <span class="material-symbols-outlined"
-                                    style="font-size:12px;vertical-align:-2px;">link</span> to move inputs together.
+                            <li><strong>Compose:</strong> <svg class="icon" aria-hidden="true"><use href="#i-chain"/></svg> feeds one function into the other, <svg class="icon" aria-hidden="true"><use href="#i-swap"/></svg> swaps them, <svg class="icon" aria-hidden="true"><use href="#i-merge"/></svg> feeds both into h.</li>
+                            <li><strong>Cartesian View:</strong> Toggle <svg class="icon" aria-hidden="true"><use href="#i-grid_on"/></svg> for 2D graphs.</li>
+                            <li><strong>Linking:</strong> Toggle <svg class="icon" aria-hidden="true"><use href="#i-link"/></svg> to move inputs together.
                             </li>
-                            <li><strong>Tracing:</strong> Click <span class="material-symbols-outlined"
-                                    style="font-size:12px;vertical-align:-2px;">animation</span> to show function
+                            <li><strong>Tracing:</strong> Click <svg class="icon" aria-hidden="true"><use href="#i-animation"/></svg> to show function
                                 history.</li>
-                            <li><strong>Sampling:</strong> Click <span class="material-symbols-outlined"
-                                    style="font-size:12px;vertical-align:-2px;">more_horiz</span> to generate input
+                            <li><strong>Sampling:</strong> Click <svg class="icon" aria-hidden="true"><use href="#i-more_horiz"/></svg> to generate input
                                 points.</li>
-                            <li><strong>Animations:</strong> Toggle <span class="material-symbols-outlined"
-                                    style="font-size:12px;vertical-align:-2px;">motion_mode</span> to animate inputs.
+                            <li><strong>Animations:</strong> Toggle <svg class="icon" aria-hidden="true"><use href="#i-motion_mode"/></svg> for lights that run along the arrows.
                             </li>
                         </ul>
                     </div>
@@ -101,7 +135,7 @@
                     <!-- Function f(x) -->
                     <div class="function-box" id="box-f">
                         <div class="func-live-val left" id="in-val-f">1.00</div>
-                        <span class="material-symbols-outlined func-arrow">arrow_right_alt</span>
+                        <svg class="icon func-arrow" aria-hidden="true"><use href="#i-arrow_right_alt"/></svg>
                         <div class="func-main-content">
                             <div class="func-input-group">
                                 <div class="name-wrapper">
@@ -112,26 +146,29 @@
                                     placeholder="f(x)">
                             </div>
                         </div>
-                        <span class="material-symbols-outlined func-arrow">arrow_right_alt</span>
+                        <svg class="icon func-arrow" aria-hidden="true"><use href="#i-arrow_right_alt"/></svg>
                         <div class="func-live-val right" id="out-val-f">2.00</div>
                         <div class="mobile-expand-toggle">
-                            <span class="material-symbols-outlined">chevron_left</span>
+                            <svg class="icon" aria-hidden="true"><use href="#i-chevron_left"/></svg>
                         </div>
                         <div class="func-controls">
                             <div class="visibility-wrapper">
-                                <button class="icon-btn visibility-btn" id="vis-f" title="Tap: Visibility, Hold: Color">
-                                    <span class="material-symbols-outlined" id="vis-icon-f">visibility</span>
+                                <button class="icon-btn visibility-btn" id="vis-f" title="Show or hide (hold for the color)">
+                                    <svg class="icon" id="vis-icon-f" aria-hidden="true"><use href="#i-visibility"/></svg>
                                 </button>
                                 <div id="palette-f" class="palette-popup hidden"></div>
                             </div>
-                            <button class="icon-btn" id="trace-f" title="Toggle Trace">
-                                <span class="material-symbols-outlined">animation</span>
+                            <button class="icon-btn" id="trace-f" title="Leave a trace while the point moves">
+                                <svg class="icon" aria-hidden="true"><use href="#i-animation"/></svg>
+                    <small>trace</small>
                             </button>
-                            <button class="icon-btn" id="samp-f" title="Toggle Sampling">
-                                <span class="material-symbols-outlined">more_horiz</span>
+                            <button class="icon-btn" id="samp-f" title="Show many inputs at once">
+                                <svg class="icon" aria-hidden="true"><use href="#i-more_horiz"/></svg>
+                    <small>samples</small>
                             </button>
                             <button class="icon-btn code-btn hidden" id="code-f" title="Advanced JS Input">
-                                <span class="material-symbols-outlined">code</span>
+                                <svg class="icon" aria-hidden="true"><use href="#i-code"/></svg>
+                    <small>js</small>
                             </button>
                         </div>
                     </div>
@@ -139,7 +176,7 @@
                     <!-- Function g(x) -->
                     <div class="function-box" id="box-g">
                         <div class="func-live-val left" id="in-val-g">1.00</div>
-                        <span class="material-symbols-outlined func-arrow">arrow_right_alt</span>
+                        <svg class="icon func-arrow" aria-hidden="true"><use href="#i-arrow_right_alt"/></svg>
                         <div class="func-main-content">
                             <div class="func-input-group">
                                 <div class="name-wrapper">
@@ -150,40 +187,43 @@
                                     placeholder="g(x)">
                             </div>
                         </div>
-                        <span class="material-symbols-outlined func-arrow">arrow_right_alt</span>
+                        <svg class="icon func-arrow" aria-hidden="true"><use href="#i-arrow_right_alt"/></svg>
                         <div class="func-live-val right" id="out-val-g">0.50</div>
                         <div class="mobile-expand-toggle">
-                            <span class="material-symbols-outlined">chevron_left</span>
+                            <svg class="icon" aria-hidden="true"><use href="#i-chevron_left"/></svg>
                         </div>
                         <div class="func-controls">
                             <div class="visibility-wrapper">
-                                <button class="icon-btn visibility-btn" id="vis-g" title="Tap: Visibility, Hold: Color">
-                                    <span class="material-symbols-outlined" id="vis-icon-g">visibility</span>
+                                <button class="icon-btn visibility-btn" id="vis-g" title="Show or hide (hold for the color)">
+                                    <svg class="icon" id="vis-icon-g" aria-hidden="true"><use href="#i-visibility"/></svg>
                                 </button>
                                 <div id="palette-g" class="palette-popup hidden"></div>
                             </div>
-                            <button class="icon-btn" id="trace-g" title="Toggle Trace">
-                                <span class="material-symbols-outlined">animation</span>
+                            <button class="icon-btn" id="trace-g" title="Leave a trace while the point moves">
+                                <svg class="icon" aria-hidden="true"><use href="#i-animation"/></svg>
+                    <small>trace</small>
                             </button>
-                            <button class="icon-btn" id="samp-g" title="Toggle Sampling">
-                                <span class="material-symbols-outlined">more_horiz</span>
+                            <button class="icon-btn" id="samp-g" title="Show many inputs at once">
+                                <svg class="icon" aria-hidden="true"><use href="#i-more_horiz"/></svg>
+                    <small>samples</small>
                             </button>
                             <button class="icon-btn code-btn hidden" id="code-g" title="Advanced JS Input">
-                                <span class="material-symbols-outlined">code</span>
+                                <svg class="icon" aria-hidden="true"><use href="#i-code"/></svg>
+                    <small>js</small>
                             </button>
                         </div>
                     </div>
                 </div>
 
                 <div class="comp-function">
-                    <!-- Composition h(x) -->
+                    <!-- h(x), or the formula of f and g one after the other -->
                     <div class="function-box" id="box-h">
                         <div class="func-live-val-stack left" id="in-stack-h">
                             <div id="in-val-h-f" class="anim-target-in" style="color: #1484e6" data-val="">2.00</div>
-                            <div id="in-val-h-g" class="anim-target-in" style="color: #e64a19; display: none;"
+                            <div id="in-val-h-g" class="anim-target-in" style="color: #e64a19;"
                                 data-val="">0.50</div>
                         </div>
-                        <span class="material-symbols-outlined func-arrow">arrow_right_alt</span>
+                        <svg class="icon func-arrow" aria-hidden="true"><use href="#i-arrow_right_alt"/></svg>
                         <div class="func-main-content">
                             <div class="func-input-group">
                                 <div class="name-wrapper">
@@ -193,47 +233,60 @@
                                 <input type="text" id="input-h" class="math-input minimal" value="sin(x)"
                                     placeholder="h(x)">
                             </div>
+                            <div class="composed"><b id="composed-name"></b><span id="composed-formula"></span></div>
                         </div>
-                        <span class="material-symbols-outlined func-arrow">arrow_right_alt</span>
+                        <svg class="icon func-arrow" aria-hidden="true"><use href="#i-arrow_right_alt"/></svg>
                         <div class="func-live-val-stack right" id="out-stack-h">
                             <div id="out-val-h-f" class="anim-target-out" style="color: #1484e6" data-val="">0.91</div>
-                            <div id="out-val-h-g" class="anim-target-out" style="color: #e64a19; display: none;"
+                            <div id="out-val-h-g" class="anim-target-out" style="color: #e64a19;"
                                 data-val="">0.48</div>
                         </div>
                         <div class="mobile-expand-toggle">
-                            <span class="material-symbols-outlined">chevron_left</span>
+                            <svg class="icon" aria-hidden="true"><use href="#i-chevron_left"/></svg>
                         </div>
                         <div class="func-controls">
-                            <div class="visibility-wrapper">
-                                <button class="icon-btn visibility-btn" id="vis-h" title="Toggle Visibility">
-                                    <span class="material-symbols-outlined" id="vis-icon-h">visibility</span>
-                                </button>
-                            </div>
                             <button class="icon-btn code-btn hidden" id="code-h" title="Advanced JS Input">
-                                <span class="material-symbols-outlined">code</span>
+                                <svg class="icon" aria-hidden="true"><use href="#i-code"/></svg>
+                    <small>js</small>
                             </button>
                         </div>
                     </div>
                 </div>
+
+                <!-- The connections: from the output of a function to the input of the next. js/wires.js gives them their places -->
+                <svg class="wires" id="wires" aria-hidden="true">
+                    <defs><linearGradient id="wire-colors" gradientUnits="userSpaceOnUse"><stop/><stop offset="1"/></linearGradient></defs>
+                    <g id="wire-chain"><path class="rest"/><path class="live" pathLength="1"/><path class="light" pathLength="1"/><path class="tip"/></g>
+                    <g id="wire-f"><path class="rest"/><path class="live" pathLength="1"/><path class="light" pathLength="1"/></g>
+                    <g id="wire-g"><path class="rest"/><path class="live" pathLength="1"/><path class="light" pathLength="1"/></g>
+                </svg>
+                <button class="joint" id="join-chain"><svg class="icon" aria-hidden="true"><use href="#i-chain"/></svg></button>
+                <button class="joint" id="swap-chain"><svg class="icon" aria-hidden="true"><use href="#i-swap"/></svg></button>
+                <button class="joint" id="join-h"><svg class="icon" aria-hidden="true"><use href="#i-merge"/></svg></button>
             </div>
 
             <div class="options-container">
-                <button id="btn-sync" class="icon-btn toggle-btn active" title="Link Inputs">
-                    <span class="material-symbols-outlined">link</span>
+                <button id="btn-sync" class="icon-btn toggle-btn active" title="Move the two inputs together">
+                    <svg class="icon" aria-hidden="true"><use href="#i-link"/></svg>
+                    <small>sync</small>
                 </button>
                 <div class="divider"></div>
-                <button id="btn-drag-pan" class="icon-btn toggle-btn" title="Toggle Drag & Pan (Acts as Shift)">
-                    <span class="material-symbols-outlined">drag_pan</span>
+                <button id="btn-drag-pan" class="icon-btn toggle-btn" title="Drag an axis to stretch it (same as Shift)">
+                    <svg class="icon" aria-hidden="true"><use href="#i-drag_pan"/></svg>
+                    <small>stretch</small>
                 </button>
-                <button id="btn-reset-nav" class="icon-btn" title="Reset View">
-                    <span class="material-symbols-outlined">center_focus_strong</span>
+                <button id="btn-reset-nav" class="icon-btn" title="Back to the start">
+                    <svg class="icon" aria-hidden="true"><use href="#i-center_focus_strong"/></svg>
+                    <small>reset</small>
                 </button>
-                <button id="btn-fullscreen" class="icon-btn" title="Toggle Fullscreen">
-                    <span class="material-symbols-outlined">fullscreen</span>
+                <button id="btn-fullscreen" class="icon-btn" title="Full screen">
+                    <svg class="icon" aria-hidden="true"><use href="#i-fullscreen"/></svg>
+                    <small>full</small>
                 </button>
                 <div class="divider"></div>
                 <button id="btn-settings" class="icon-btn" title="Settings">
-                    <span class="material-symbols-outlined">settings</span>
+                    <svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>
+                    <small>more</small>
                 </button>
             </div>
         </footer>
@@ -241,21 +294,23 @@
         <!-- Floating Settings Menu -->
         <div id="settings-menu" class="floating-menu hidden">
             <!-- Row 1: Quick Actions -->
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
-                <button id="btn-toggle-cartesian" class="icon-btn square-btn" title="Toggle Cartesian Mode">
-                    <span class="material-symbols-outlined">grid_on</span>
+            <div class="menu-row">
+                <button id="btn-toggle-cartesian" class="icon-btn" title="Cartesian graphs">
+                    <svg class="icon" aria-hidden="true"><use href="#i-grid_on"/></svg>
+                    <small>graphs</small>
                 </button>
-                <button id="btn-toggle-labels" class="icon-btn square-btn active" title="Toggle Full Labels">
-                    <span class="material-symbols-outlined">function</span>
+                <button id="btn-toggle-labels" class="icon-btn" title="Whole labels, or only the numbers">
+                    <svg class="icon" aria-hidden="true"><use href="#i-function"/></svg>
+                    <small>labels</small>
                 </button>
 
-                <div style="width: 1px; height: 32px; background-color: var(--color-border); margin: 0 4px;"></div>
-
-                <button id="btn-toggle-anim" class="icon-btn square-btn" title="Toggle Animations">
-                    <span class="material-symbols-outlined">motion_mode</span>
+                <button id="btn-toggle-anim" class="icon-btn" title="Lights along the arrows">
+                    <svg class="icon" aria-hidden="true"><use href="#i-motion_mode"/></svg>
+                    <small>motion</small>
                 </button>
-                <button id="btn-toggle-dark" class="icon-btn square-btn" title="Toggle Dark Mode">
-                    <span class="material-symbols-outlined">light_mode</span>
+                <button id="btn-toggle-dark" class="icon-btn" title="Dark or light">
+                    <svg class="icon" aria-hidden="true"><use href="#i-light_mode"/></svg>
+                    <small>theme</small>
                 </button>
             </div>
 
@@ -263,11 +318,11 @@
             <div class="control-group" id="cartesian-size-group">
                 <div class="control-label" style="display: flex; justify-content: space-between; align-items: center;">
                     <div style="display: flex; align-items: center; gap: 6px;">
-                        <span class="material-symbols-outlined" style="font-size: 18px;">grid_on</span> Cartesian size
+                        <svg class="icon" aria-hidden="true"><use href="#i-grid_on"/></svg> Cartesian size
                     </div>
                     <button class="icon-btn" id="btn-reset-cart-size" title="Restore Original Size"
                         style="display: none; padding: 2px;">
-                        <span class="material-symbols-outlined" style="font-size: 16px;">refresh</span>
+                        <svg class="icon" style="font-size: 16px;" aria-hidden="true"><use href="#i-refresh"/></svg>
                     </button>
                 </div>
                 <input type="range" id="cartesian-size" min="100" max="400" value="220" step="1">
@@ -276,13 +331,13 @@
             <!-- Row 3: Sampling Density -->
             <div class="control-group">
                 <div class="control-label" style="display: flex; align-items: center; gap: 6px;">
-                    <span class="material-symbols-outlined" style="font-size: 18px;">more_horiz</span> Sampling density
+                    <svg class="icon" aria-hidden="true"><use href="#i-more_horiz"/></svg> Sampling density
                 </div>
                 <input type="range" id="sampling-density" min="0.1" max="30" value="10" step="0.1">
             </div>
 
             <!-- Row 4: Connection Arrows -->
-            <div class="control-group" id="composition-options" style="transition: opacity 0.3s;">
+            <div class="control-group" id="composition-options" >
                 <div class="control-label">Input-output connections</div>
                 <div class="segmented-control" id="comp-connection-type">
                     <button class="segmented-btn active" data-val="2_to_3" title="2nd to 3rd axis">
@@ -322,8 +377,7 @@
                 <!-- Axes Limits -->
                 <div class="control-group compact" style="margin-bottom: 6px;">
                     <div class="adv-section-title">
-                        <span><span class="material-symbols-outlined icon-sm"
-                                style="vertical-align:-3px;">arrow_range</span> Axes Limits (Min, Max)</span>
+                        <span><svg class="icon icon-sm" style="vertical-align:-3px;" aria-hidden="true"><use href="#i-arrow_range"/></svg> Axes Limits (Min, Max)</span>
                     </div>
                     <div class="adv-grid-limits">
                         <span>In</span>
@@ -351,14 +405,13 @@
                 <!-- Tracing -->
                 <div class="control-group compact" style="margin-bottom: 6px;">
                     <div class="adv-section-title">
-                        <span><span class="material-symbols-outlined icon-sm"
-                                style="vertical-align:-3px;">animation</span> Tracing</span>
+                        <span><svg class="icon icon-sm" style="vertical-align:-3px;" aria-hidden="true"><use href="#i-animation"/></svg> Tracing</span>
                     </div>
                     <div class="adv-grid-trace">
                         <span>Len</span>
                         <input type="number" id="trace-length-input"
                             class="math-input minimal small-input compact-input" value="200" min="10" step="10">
-                        <span title="Opacity"><span class="material-symbols-outlined icon-sm">opacity</span></span>
+                        <span title="Opacity"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-opacity"/></svg></span>
                         <input type="range" id="trace-opacity-slider" min="0.1" max="1.0" value="0.5" step="0.1"
                             style="margin: 0;">
                     </div>
@@ -369,29 +422,28 @@
                 <!-- Sampling -->
                 <div class="control-group compact" style="margin-bottom: 6px;">
                     <div class="adv-section-title">
-                        <span><span class="material-symbols-outlined icon-sm"
-                                style="vertical-align:-3px;">more_horiz</span> Sampling</span>
+                        <span><svg class="icon icon-sm" style="vertical-align:-3px;" aria-hidden="true"><use href="#i-more_horiz"/></svg> Sampling</span>
                     </div>
                     <div class="adv-grid-sampling-exact">
                         <div class="adv-input-row">
-                            <span class="material-symbols-outlined icon-sm">line_start_circle</span>
+                            <svg class="icon icon-sm" aria-hidden="true"><use href="#i-line_start_circle"/></svg>
                             <input type="number" id="sample-start-input"
                                 class="math-input minimal small-input compact-input" placeholder="Start">
                         </div>
                         <div class="adv-input-row">
-                            <span class="material-symbols-outlined icon-sm">line_end_circle</span>
+                            <svg class="icon icon-sm" aria-hidden="true"><use href="#i-line_end_circle"/></svg>
                             <input type="number" id="sample-end-input"
                                 class="math-input minimal small-input compact-input" placeholder="End">
                         </div>
                     </div>
                     <div class="adv-input-row">
-                        <span class="material-symbols-outlined icon-sm">linear_scale</span>
+                        <svg class="icon icon-sm" aria-hidden="true"><use href="#i-linear_scale"/></svg>
                         <input type="number" id="sample-interval-input"
                             class="math-input minimal small-input compact-input" placeholder="Interval" min="0"
                             step="0.01">
                     </div>
                     <div class="adv-grid-opacity">
-                        <span title="Opacity"><span class="material-symbols-outlined icon-sm">opacity</span></span>
+                        <span title="Opacity"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-opacity"/></svg></span>
                         <input type="range" id="sample-opacity-slider" min="0.1" max="1.0" value="0.5" step="0.1"
                             style="margin: 0;">
                     </div>
@@ -402,7 +454,7 @@
                 <!-- JS Toggle -->
                 <div class="control-group compact adv-js-toggle-row">
                     <div class="adv-js-toggle-label">
-                        <span class="material-symbols-outlined icon-sm">code</span> Advanced Input (JS)
+                        <svg class="icon icon-sm" aria-hidden="true"><use href="#i-code"/></svg> Advanced Input (JS)
                     </div>
                     <label class="switch compact-switch">
                         <input type="checkbox" id="toggle-advanced-input">
@@ -411,31 +463,16 @@
                 </div>
             </div>
             <hr>
-            <div style="display: flex; gap: 10px; margin-top: 10px;">
+            <div class="menu-end">
                 <button id="show-help-btn" class="secondary-btn small-btn" title="Show hints">
-                    <span class="material-symbols-outlined" style="font-size: 20px;">info</span>
+                    <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
                 </button>
-                <button id="btn-tune-in-settings" class="secondary-btn small-btn" style="flex: 1;"
-                    title="Advanced Options">
-                    <span class="material-symbols-outlined" style="font-size: 20px;">tune</span> TUNE
+                <button id="btn-tune-in-settings" class="secondary-btn small-btn" title="Exact values">
+                    <svg class="icon" aria-hidden="true"><use href="#i-tune"/></svg> tune
                 </button>
-                <button id="clear-storage-btn" class="secondary-btn small-btn"
-                    style="flex: 1; color: #e64a19; border-color: #e64a19;">
-                    <span class="material-symbols-outlined" style="font-size: 20px;">delete</span> CLEAR
+                <button id="clear-storage-btn" class="secondary-btn small-btn">
+                    <svg class="icon" aria-hidden="true"><use href="#i-delete"/></svg> clear
                 </button>
-            </div>
-        </div>
-    </div>
-
-    <!-- Color Palette Modal -->
-    <div id="color-palette-modal" class="modal hidden">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h3>Select Color</h3>
-                <button class="close-btn"><span class="material-symbols-outlined">close</span></button>
-            </div>
-            <div class="swatches-container" id="color-swatches">
-                <!-- Swatches injected via JS -->
             </div>
         </div>
     </div>
@@ -445,15 +482,14 @@
         <div class="modal-content js-modal-content">
             <div class="modal-header js-modal-header">
                 <h3 id="js-editor-title" class="js-modal-title">Define using JS</h3>
-                <button class="close-btn" id="js-editor-close" style="padding: 2px;"><span
-                        class="material-symbols-outlined icon-lg">close</span></button>
+                <button class="close-btn" id="js-editor-close" style="padding: 2px;"><svg class="icon icon-lg" aria-hidden="true"><use href="#i-close"/></svg></button>
             </div>
             <div>
                 <p class="js-modal-hint"><code>x</code> is the input variable. Body requires return.</p>
                 <textarea id="js-editor-textarea" class="js-modal-textarea"></textarea>
                 <div style="text-align: center; margin-top: 8px;">
                     <button id="js-editor-clear" class="secondary-btn small-btn btn-with-icon">
-                        <span class="material-symbols-outlined icon-md">cleaning_services</span> CLEAN
+                        <svg class="icon icon-md" aria-hidden="true"><use href="#i-cleaning_services"/></svg> clear
                     </button>
                 </div>
             </div>
@@ -462,12 +498,10 @@
 
     </div>
 
-    <script src="js/main.js"></script>
     <script>
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
                 navigator.serviceWorker.register('sw.js')
-                    .then(reg => console.log('ServiceWorker registered:', reg.scope))
                     .catch(err => console.log('ServiceWorker registration failed:', err));
             });
         }
