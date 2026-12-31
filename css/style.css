@@ -99,9 +99,15 @@ button {
     stroke-linecap: round;
     stroke-linejoin: round;
 }
-.solid {
+.solid, .point-f, .point-g {
     fill: currentColor;
     stroke: none;
+}
+.point-f {
+    fill: var(--color-f);
+}
+.point-g {
+    fill: var(--color-g);
 }
 .icon-sm { font-size: 15px; }
 .icon-md { font-size: 16px; }
@@ -356,6 +362,9 @@ body.animations-enabled .func-live-val-stack::after {
 }
 .options-container .icon-btn {
     border-radius: 7px;
+}
+.options-container .icon {
+    font-size: 24px;
 }
 .divider {
     align-self: center;

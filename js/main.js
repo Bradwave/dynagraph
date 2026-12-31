@@ -302,8 +302,11 @@ function updateUIFromState() {
 
     const syncBtn = document.getElementById('btn-sync');
     if (syncBtn) {
-        if (State.linkInputs) syncBtn.classList.add('active');
-        else syncBtn.classList.remove('active');
+        syncBtn.classList.toggle('active', State.linkInputs);
+        setIcon(syncBtn.querySelector('.icon'), State.linkInputs ? 'link' : 'unlink');
+        syncBtn.title = State.linkInputs ? 'The two inputs move together' : 'Each input moves on its own';
+        syncBtn.setAttribute('aria-label', syncBtn.title);
+        for (const k of ['f', 'g']) syncBtn.style.setProperty(`--color-${k}`, State.functions[k].color);
     }
 
     const dragPanBtn = document.getElementById('btn-drag-pan');

@@ -42,8 +42,9 @@
         <symbol id="i-animation" viewBox="0 0 24 24"><circle class="solid" cx="4" cy="12" r="2" opacity=".35"/><circle class="solid" cx="9.2" cy="12" r="2.6" opacity=".6"/><circle class="solid" cx="17" cy="12" r="4.2"/></symbol>
         <symbol id="i-more_horiz" viewBox="0 0 24 24"><path d="M4 5l4 14M9.3 5l1.5 14M14.7 5l-1.5 14M20 5l-4 14"/><circle class="solid" cx="4" cy="5" r="1.5"/><circle class="solid" cx="9.3" cy="5" r="1.5"/><circle class="solid" cx="14.7" cy="5" r="1.5"/><circle class="solid" cx="20" cy="5" r="1.5"/><circle class="solid" cx="8" cy="19" r="1.5"/><circle class="solid" cx="10.8" cy="19" r="1.5"/><circle class="solid" cx="13.2" cy="19" r="1.5"/><circle class="solid" cx="16" cy="19" r="1.5"/></symbol>
         <symbol id="i-code" viewBox="0 0 24 24"><path d="M8.5 7l-5 5 5 5M15.5 7l5 5-5 5"/></symbol>
-        <symbol id="i-link" viewBox="0 0 24 24"><circle class="solid" cx="7" cy="8" r="2.6"/><circle class="solid" cx="17" cy="8" r="2.6"/><path d="M7 8h10M4 17.5h16M7 14.5l-3 3 3 3M17 14.5l3 3-3 3"/></symbol>
-        <symbol id="i-drag_pan" viewBox="0 0 24 24"><path d="M12 6v12M8 8.5v7M16 8.5v7M5.5 9l-3 3 3 3M18.5 9l3 3-3 3M2.5 12h19"/></symbol>
+        <symbol id="i-unlink" viewBox="0 0 24 24"><circle class="point-f" cx="7.5" cy="7" r="2.5"/><circle class="point-g" cx="16.5" cy="17" r="2.5"/><path d="M3 5L1 7l2 2M12 5l2 2-2 2M12 15l-2 2 2 2M21 15l2 2-2 2"/></symbol>
+        <symbol id="i-link" viewBox="0 0 24 24"><rect x="7.5" y="3" width="9" height="18" rx="4.5"/><circle class="point-f" cx="12" cy="7.5" r="2.5"/><circle class="point-g" cx="12" cy="16.5" r="2.5"/><path d="M4.5 9l-3 3 3 3M19.5 9l3 3-3 3"/></symbol>
+        <symbol id="i-drag_pan" viewBox="0 0 24 24"><path d="M12 2v20M9.2 4.8L12 2l2.8 2.8M9.2 19.2L12 22l2.8-2.8M1.5 12h21M4.3 9.2L1.5 12l2.8 2.8M19.7 9.2l2.8 2.8-2.8 2.8M7.5 9.5v5M16.5 9.5v5"/></symbol>
         <symbol id="i-center_focus_strong" viewBox="0 0 24 24"><path d="M4.5 5v5h5M5 9.7a8 8 0 11-.8 4.3"/><circle class="solid" cx="12" cy="12.5" r="1.8"/></symbol>
         <symbol id="i-fullscreen" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
         <symbol id="i-fullscreen_exit" viewBox="0 0 24 24"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></symbol>
@@ -266,27 +267,22 @@
             </div>
 
             <div class="options-container">
-                <button id="btn-sync" class="icon-btn toggle-btn active" title="Move the two inputs together">
+                <button id="btn-sync" class="icon-btn toggle-btn active" title="Move the two inputs together" aria-label="Move the two inputs together">
                     <svg class="icon" aria-hidden="true"><use href="#i-link"/></svg>
-                    <small>sync</small>
                 </button>
                 <div class="divider"></div>
-                <button id="btn-drag-pan" class="icon-btn toggle-btn" title="Drag an axis to stretch it (same as Shift)">
+                <button id="btn-drag-pan" class="icon-btn toggle-btn" title="Move and stretch the axes (or hold Shift)" aria-label="Move and stretch the axes (or hold Shift)">
                     <svg class="icon" aria-hidden="true"><use href="#i-drag_pan"/></svg>
-                    <small>stretch</small>
                 </button>
-                <button id="btn-reset-nav" class="icon-btn" title="Back to the start">
+                <button id="btn-reset-nav" class="icon-btn" title="Back to the start" aria-label="Back to the start">
                     <svg class="icon" aria-hidden="true"><use href="#i-center_focus_strong"/></svg>
-                    <small>reset</small>
                 </button>
-                <button id="btn-fullscreen" class="icon-btn" title="Full screen">
+                <button id="btn-fullscreen" class="icon-btn" title="Full screen" aria-label="Full screen">
                     <svg class="icon" aria-hidden="true"><use href="#i-fullscreen"/></svg>
-                    <small>full</small>
                 </button>
                 <div class="divider"></div>
-                <button id="btn-settings" class="icon-btn" title="Settings">
+                <button id="btn-settings" class="icon-btn" title="Settings" aria-label="Settings">
                     <svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>
-                    <small>more</small>
                 </button>
             </div>
         </footer>
