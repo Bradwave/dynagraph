@@ -8,6 +8,7 @@ A web-based tool for exploring mathematical functions dynamically through parall
 - Input linking across the two functions
 - Cartesian graphs with the same intervals as the axes: _f_ and _g_ together, and their composition on a graph of its own
 - Tracing and sampling of function dynagraphs and cartesian plots
+- Functions in JavaScript, with a gallery of strange ones: Weierstrass, Cantor, Mandelbrot, Collatz and others
 - Rescalable axes and resizable elements (press `shift` to rescale and resize)
 - Dark mode
 - Works offline and can be installed

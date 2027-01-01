@@ -62,8 +62,29 @@ body.dark-mode {
     -webkit-user-select: none;
     -webkit-touch-callout: none;
     -webkit-tap-highlight-color: transparent;
-    scrollbar-width: thin;
-    scrollbar-color: var(--color-border-strong) transparent;
+}
+
+/* Scrollbars: a thin line with round ends, without a track */
+::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+}
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner {
+    background: transparent;
+}
+::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: 5px;
+    background: var(--color-border-strong) padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+    background-color: var(--color-accent);
+}
+@supports not selector(::-webkit-scrollbar) {
+    * {
+        scrollbar-width: thin;
+        scrollbar-color: var(--color-border-strong) transparent;
+    }
 }
 input, textarea {
     user-select: text;
@@ -211,6 +232,9 @@ canvas {
     gap: 14px;
     min-width: 0;
 }
+.base-functions { /* the same width whatever is inside, or hiding something would make it narrower */
+    flex: 0 0 clamp(500px, 40vw, 580px);
+}
 .comp-function {
     flex: 1;
 }
@@ -281,16 +305,27 @@ canvas {
     min-width: 5rem;
     padding: 4px 2px;
 }
-.name-input.minimal:hover, .math-input.minimal:hover:not(:disabled) {
+.name-input.minimal:hover, .math-input.minimal:hover {
     border-bottom-color: var(--color-border-strong);
 }
 .name-input.minimal:focus, .math-input.minimal:focus {
     outline: none;
     border-bottom-color: var(--func-color, var(--color-accent));
 }
-.math-input.minimal:disabled {
-    color: var(--color-text-muted);
-    font-style: italic;
+/* A function in code: its name in a frame, which opens the editor */
+.math-input.minimal.is-code {
+    padding: 3px 10px;
+    border: 1px solid color-mix(in srgb, var(--func-color, gray) 45%, transparent);
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--func-color, gray) 14%, transparent);
+    cursor: pointer;
+    text-overflow: ellipsis;
+    user-select: none;
+    -webkit-user-select: none;
+    transition: border-color var(--fast), background-color var(--fast);
+}
+.math-input.minimal.is-code:hover {
+    border-color: var(--func-color);
 }
 input[type=number].math-input {
     -moz-appearance: textfield;
@@ -561,6 +596,9 @@ body.animations-enabled :is([data-on="gf"] #wire-chain, [data-on="fg"] #wire-cha
     white-space: nowrap;
     scrollbar-width: none;
 }
+.composed::-webkit-scrollbar {
+    display: none;
+}
 .composed span {
     user-select: text;
     -webkit-user-select: text;
@@ -751,45 +789,6 @@ input[type="range"]::-moz-range-thumb {
     box-shadow: 0 0 0 1px var(--color-accent);
 }
 
-.switch {
-    position: relative;
-    width: 34px;
-    height: 18px;
-}
-.switch input {
-    position: absolute;
-    inset: 0;
-    margin: 0;
-    opacity: 0;
-    cursor: pointer;
-    z-index: 1;
-}
-.slider {
-    position: absolute;
-    inset: 0;
-    border-radius: 9px;
-    box-shadow: inset 0 0 0 1px var(--color-border-strong);
-    transition: background-color var(--slow) var(--ease);
-}
-.slider::before {
-    content: '';
-    position: absolute;
-    top: 4px;
-    left: 4px;
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    background: var(--color-text-muted);
-    transition: transform var(--slow) var(--ease), background-color var(--fast);
-}
-input:checked + .slider {
-    background: color-mix(in srgb, var(--color-accent) 25%, transparent);
-}
-input:checked + .slider::before {
-    background: var(--color-accent);
-    transform: translateX(16px);
-}
-
 #clear-storage-btn {
     --tint: var(--color-danger);
 }
@@ -815,16 +814,12 @@ hr {
     color: var(--color-text-muted);
     font-size: 13px;
 }
-label.tune-row {
-    justify-content: space-between;
-    cursor: pointer;
-}
 .tune-row > :is(b, .icon) {
     flex: none;
     width: 28px;
     text-align: center;
 }
-.tune-row > span:not(.switch), .interval {
+.tune-row > span, .interval {
     display: flex;
     flex: 1;
     align-items: center;
@@ -965,24 +960,192 @@ kbd {
     width: 38px;
     height: 38px;
 }
-.js-modal-textarea {
+/* ---- A function in code ---- */
+
+.code-content {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    width: 640px;
+}
+#code-title {
+    color: var(--func-color);
+}
+#code-name {
+    font-weight: 700;
+    white-space: pre;
+}
+.code-preview {
+    position: relative;
+    height: 150px;
+    overflow: hidden;
+    background: var(--color-bg);
+    border-radius: var(--radius);
+    box-shadow: inset 0 0 0 1px var(--color-border);
+}
+#code-curve {
     display: block;
     width: 100%;
-    height: 150px;
-    margin-top: 12px;
-    padding: 12px;
-    background: var(--color-bg);
-    color: var(--color-text-main);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius);
-    font-size: 16px;
-    line-height: 1.5;
-    resize: vertical;
-    transition: border-color var(--fast);
+    height: 100%;
+    transition: opacity var(--slow) var(--ease);
 }
-.js-modal-textarea:focus {
+#code-curve.off {
+    opacity: 0.25;
+}
+#code-error {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    left: 8px;
+    margin: 0;
+    padding: 7px 10px;
+    background: color-mix(in srgb, var(--color-danger) 16%, var(--color-bg-panel));
+    border-radius: 6px;
+    color: var(--color-danger);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+    transition: opacity var(--slow) var(--ease), translate var(--slow) var(--ease);
+}
+#code-error.gone {
+    opacity: 0;
+    translate: 0 8px;
+    pointer-events: none;
+}
+
+/* The colored text lies under a transparent one that can be written */
+.code-field {
+    height: 188px;
+    overflow: auto;
+    background: var(--color-bg);
+    border-radius: var(--radius);
+    box-shadow: inset 0 0 0 1px var(--color-border);
+    overscroll-behavior: contain;
+    transition: box-shadow var(--fast);
+}
+.code-field:focus-within {
+    box-shadow: inset 0 0 0 1px var(--func-color);
+}
+.code-lines {
+    position: relative;
+    width: max-content;
+    min-width: 100%;
+    min-height: 100%;
+}
+#code-paint, #code-text {
+    margin: 0;
+    padding: 12px 14px;
+    border: 0;
+    font: 14px/1.6 var(--font-mono);
+    letter-spacing: 0;
+    tab-size: 4;
+    white-space: pre;
+}
+#code-paint {
+    color: var(--color-text-main);
+    pointer-events: none;
+}
+#code-paint i { font-style: normal; }
+#code-paint .note { color: var(--color-text-muted); }
+#code-paint .word { color: var(--color-accent); }
+#code-paint :is(.number, .text) { color: var(--color-green); }
+#code-paint .x { color: var(--func-color); }
+#code-text {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: none;
+    color: transparent;
+    caret-color: var(--color-text-main);
     outline: none;
-    border-color: var(--color-accent);
+    resize: none;
+}
+#code-text::selection {
+    background: color-mix(in srgb, var(--color-accent) 35%, transparent);
+}
+@media (hover: none) { /* smaller letters make a phone zoom in */
+    #code-paint, #code-text {
+        font-size: 16px;
+    }
+}
+
+.code-gallery {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 6px;
+}
+.code-card {
+    padding: 4px 4px 5px;
+    border: 0;
+    border-radius: var(--radius);
+    background: none;
+    box-shadow: inset 0 0 0 1px var(--color-border);
+    color: var(--color-text-muted);
+    font-size: 11px;
+    cursor: pointer;
+    transition: color var(--fast), background-color var(--fast), box-shadow var(--fast), scale var(--slow) var(--ease);
+}
+.code-card:active {
+    scale: 0.96;
+}
+.code-card svg {
+    display: block;
+    width: 100%;
+    height: 40px;
+    margin-bottom: 2px;
+    overflow: hidden;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.1;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+@media (hover: hover) {
+    .code-card:hover {
+        background: var(--color-hover);
+        color: var(--color-text-main);
+    }
+}
+.code-card.active {
+    background: color-mix(in srgb, var(--func-color) 14%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--func-color) 50%, transparent);
+    color: var(--color-text-main);
+}
+.code-card.active path {
+    stroke: var(--func-color);
+}
+@media (max-width: 600px), (max-height: 660px) { /* one row, to slide */
+    .code-gallery {
+        display: flex;
+        margin-inline: -16px;
+        padding-inline: 16px;
+        overflow-x: auto;
+        scroll-snap-type: x proximity;
+        scroll-padding-inline: 16px;
+        scrollbar-width: none;
+    }
+    .code-gallery::-webkit-scrollbar {
+        display: none;
+    }
+    .code-card {
+        flex: 0 0 96px;
+        scroll-snap-align: start;
+    }
+}
+@media (max-height: 500px) and (min-width: 560px) { /* a phone on its side: the curve beside the code */
+    .code-content {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px 12px;
+        width: 100%;
+        padding-block: 8px;
+    }
+    .code-content .modal-header, .code-gallery {
+        grid-column: 1 / -1;
+    }
+    .code-preview, .code-field {
+        height: clamp(110px, calc(100dvh - 190px), 190px);
+    }
 }
 
 .info-content {
@@ -1126,6 +1289,9 @@ body.drag-pan-active .cartesian-box.resize-hover, .cartesian-box.resize-hover {
 .mobile-expand-toggle {
     display: none;
 }
+.tight :is(.func-live-val, .func-arrow) {
+    display: none;
+}
 .function-box.compact-mode {
     position: relative;
     overflow: hidden;
@@ -1179,6 +1345,7 @@ body.drag-pan-active .cartesian-box.resize-hover, .cartesian-box.resize-hover {
     }
     .functions-layout > div {
         flex: 1;
+        min-width: 0;
     }
     .options-container {
         align-self: flex-end;

@@ -20,6 +20,7 @@
     <script defer src="js/motion.js"></script>
     <script defer src="js/wires.js"></script>
     <script defer src="js/graphs.js"></script>
+    <script defer src="js/code.js"></script>
     <script defer src="js/main.js"></script>
 </head>
 
@@ -44,6 +45,7 @@
         <symbol id="i-code" viewBox="0 0 24 24"><path d="M8.5 7l-5 5 5 5M15.5 7l5 5-5 5"/></symbol>
         <symbol id="i-link" viewBox="0 0 24 24"><path d="M1.5 12h21M5 8.5L1.5 12 5 15.5M19 8.5l3.5 3.5-3.5 3.5"/><circle class="point-g" cx="12" cy="12" r="4"/><path class="point-f" d="M12 8a4 4 0 010 8z"/></symbol>
         <symbol id="i-touch" viewBox="0 0 24 24"><circle class="solid" cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="6.2" opacity=".7"/><circle cx="12" cy="12" r="9.6" opacity=".35"/></symbol>
+        <symbol id="i-formula" viewBox="0 0 24 24"><path d="M13.5 4.6c-2.4-1-4 .2-4.5 2.9L7 18.2c-.3 1.5-1.4 2-2.8 1.6M5.5 10h7M14.5 13.5l5.5 6.5M20 13.5L14.5 20"/></symbol>
         <symbol id="i-drag_pan" viewBox="0 0 24 24"><path d="M12 2v20M9.2 4.8L12 2l2.8 2.8M9.2 19.2L12 22l2.8-2.8M1.5 12h21M4.3 9.2L1.5 12l2.8 2.8M19.7 9.2l2.8 2.8-2.8 2.8M7.5 9.5v5M16.5 9.5v5"/></symbol>
         <symbol id="i-center_focus_strong" viewBox="0 0 24 24"><path d="M4.5 5v5h5M5 9.7a8 8 0 11-.8 4.3"/><circle class="solid" cx="12" cy="12.5" r="1.8"/></symbol>
         <symbol id="i-fullscreen" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
@@ -132,7 +134,7 @@
                             <button class="icon-btn" id="samp-f" aria-label="Many inputs at once">
                                 <svg class="icon" aria-hidden="true"><use href="#i-more_horiz"/></svg>
                             </button>
-                            <button class="icon-btn code-btn hidden" id="code-f" aria-label="Write it in JavaScript">
+                            <button class="icon-btn code-btn hidden" id="code-f" aria-label="Write it in code">
                                 <svg class="icon" aria-hidden="true"><use href="#i-code"/></svg>
                             </button>
                         </div>
@@ -170,7 +172,7 @@
                             <button class="icon-btn" id="samp-g" aria-label="Many inputs at once">
                                 <svg class="icon" aria-hidden="true"><use href="#i-more_horiz"/></svg>
                             </button>
-                            <button class="icon-btn code-btn hidden" id="code-g" aria-label="Write it in JavaScript">
+                            <button class="icon-btn code-btn hidden" id="code-g" aria-label="Write it in code">
                                 <svg class="icon" aria-hidden="true"><use href="#i-code"/></svg>
                             </button>
                         </div>
@@ -205,7 +207,7 @@
                             <svg class="icon" aria-hidden="true"><use href="#i-chevron_left"/></svg>
                         </div>
                         <div class="func-controls">
-                            <button class="icon-btn code-btn hidden" id="code-h" aria-label="Write it in JavaScript">
+                            <button class="icon-btn code-btn hidden" id="code-h" aria-label="Write it in code">
                                 <svg class="icon" aria-hidden="true"><use href="#i-code"/></svg>
                             </button>
                         </div>
@@ -241,6 +243,7 @@
                         <div class="menu-row">
                             <button id="btn-toggle-labels" class="icon-btn" aria-label="Whole labels, or only the numbers"><svg class="icon" aria-hidden="true"><use href="#i-labels"/></svg></button>
                             <button id="btn-toggle-anim" class="icon-btn" aria-label="Lights along the arrows"><svg class="icon" aria-hidden="true"><use href="#i-motion_mode"/></svg></button>
+                            <button id="btn-toggle-code" class="icon-btn" aria-label="Functions in code"><svg class="icon" aria-hidden="true"><use href="#i-code"/></svg></button>
                             <button id="btn-toggle-dark" class="icon-btn" aria-label="Dark or light"><svg class="icon" aria-hidden="true"><use href="#i-light_mode"/></svg></button>
                             <button id="btn-fullscreen" class="icon-btn" aria-label="Full screen"><svg class="icon" aria-hidden="true"><use href="#i-fullscreen"/></svg></button>
                         </div>
@@ -290,11 +293,6 @@
                                 <span data-tip="Distance between samples"><input type="number" id="sample-interval-input" class="math-input minimal compact-input" aria-label="Distance between samples" placeholder="Δx" min="0" step="0.01"></span>
                                 <span data-tip="Opacity"><input type="range" id="sample-opacity-slider" aria-label="Opacity of the samples" min="0.1" max="1" value="0.5" step="0.1"></span>
                             </div>
-                            <hr>
-                            <label class="tune-row" data-tip="Functions in JavaScript">
-                                <svg class="icon" aria-hidden="true"><use href="#i-code"/></svg>
-                                <span class="switch"><input type="checkbox" id="toggle-advanced-input" aria-label="Functions in JavaScript"><span class="slider"></span></span>
-                            </label>
                         </div></div>
                     </div>
                     <div class="menu-end">
@@ -326,6 +324,7 @@
                 <li><svg class="icon" aria-hidden="true"><use href="#i-more_horiz"/></svg> many inputs</li>
                 <li><svg class="icon" aria-hidden="true"><use href="#i-grid_on"/></svg> Cartesian graph</li>
                 <li><svg class="icon" aria-hidden="true"><use href="#i-visibility"/></svg> hide, hold to color</li>
+                <li><svg class="icon" aria-hidden="true"><use href="#i-code"/></svg> strange functions</li>
                 <li class="touch-only"><svg class="icon" aria-hidden="true"><use href="#i-touch"/></svg> hold a button: its name</li>
             </ul>
             <div class="info-links">
@@ -336,14 +335,22 @@
     </div>
 
     <!-- A function in JavaScript -->
-    <div id="js-editor-modal" class="modal gone">
-        <div class="modal-content pop" role="dialog" aria-label="Function in JavaScript">
+    <div id="code-modal" class="modal gone">
+        <div class="modal-content code-content pop" role="dialog" aria-label="A function in code">
             <div class="modal-header">
-                <p><b id="js-editor-title">f(x)</b></p>
-                <button class="icon-btn" id="js-editor-clear" aria-label="Back to the formula"><svg class="icon" aria-hidden="true"><use href="#i-delete"/></svg></button>
-                <button class="icon-btn active" id="js-editor-close" aria-label="Done"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></button>
+                <p><b id="code-title">f(x)</b><span id="code-name"></span></p>
+                <button class="icon-btn" id="code-formula" aria-label="Back to the formula"><svg class="icon" aria-hidden="true"><use href="#i-formula"/></svg></button>
+                <button class="icon-btn active" id="code-done" aria-label="Done"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></button>
             </div>
-            <textarea id="js-editor-textarea" class="js-modal-textarea" spellcheck="false" autocapitalize="off" placeholder="return x * x;" aria-label="Body of the function"></textarea>
+            <div class="code-preview">
+                <canvas id="code-curve" aria-hidden="true"></canvas>
+                <p id="code-error" class="gone" role="status"></p>
+            </div>
+            <div class="code-field"><div class="code-lines">
+                <pre id="code-paint" aria-hidden="true"></pre>
+                <textarea id="code-text" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Body of the function"></textarea>
+            </div></div>
+            <div id="code-gallery" class="code-gallery" role="group" aria-label="Strange functions"></div>
         </div>
     </div>
 

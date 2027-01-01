@@ -157,15 +157,28 @@ function show(element, on) {
     element.classList.toggle('gone', !on);
 }
 
-// g(f(x)) written out, when both are formulas
+// The code of a function, or null to go back to its formula
+function setCode(key, code) {
+    const func = State.functions[key];
+    func.isJS = code !== null;
+    if (func.isJS) func.jsCode = code.trim();
+    compileMath();
+    clearTraces();
+    updateUIFromState();
+    updateMobileLayout();
+    scheduleSave();
+}
+
+// g(f(x)) written out. A function in code is there by name
 function composedFormula() {
     const inner = State.functions[innerKey()];
     const outer = State.functions[outerKey()];
-    if (inner.isJS || outer.isJS) return '(JS)';
     try {
-        const inside = math.parse(inner.expr);
-        const wrapped = inside.isSymbolNode || inside.isConstantNode ? inside : new math.ParenthesisNode(inside);
-        return math.parse(outer.expr).transform(node => node.isSymbolNode && node.name === 'x' ? wrapped : node).toString().replace(/ \^ /g, '^');
+        const read = (func, key) => func.isJS ? new math.FunctionNode(Code.presetOf(func.jsCode)?.name || nameOf(key), [new math.SymbolNode('x')]) : math.parse(func.expr);
+        const inside = read(inner, innerKey());
+        const alone = inside.isSymbolNode || inside.isConstantNode || inside.isFunctionNode;
+        const wrapped = alone ? inside : new math.ParenthesisNode(inside);
+        return read(outer, outerKey()).transform((node, path, parent) => node.isSymbolNode && node.name === 'x' ? (parent?.isFunctionNode ? inside : wrapped) : node).toString().replace(/ \^ /g, '^');
     } catch (e) {
         return '';
     }
@@ -274,13 +287,11 @@ function updateUIFromState() {
     ['f', 'g', 'h'].forEach(k => {
         const mathInput = document.getElementById(`input-${k}`);
         if (mathInput) {
-            if (State.functions[k].isJS) {
-                mathInput.value = '(JS)';
-                mathInput.disabled = true;
-            } else {
-                if (document.activeElement !== mathInput) mathInput.value = State.functions[k].expr;
-                mathInput.disabled = false;
-            }
+            const { isJS, jsCode, expr } = State.functions[k];
+            if (isJS) mathInput.value = Code.label(jsCode);
+            else if (document.activeElement !== mathInput) mathInput.value = expr;
+            mathInput.readOnly = isJS; // then a click opens the editor
+            mathInput.classList.toggle('is-code', isJS);
         }
         const codeBtn = document.getElementById(`code-${k}`);
         if (codeBtn) {
@@ -344,6 +355,7 @@ function updateUIFromState() {
     document.querySelector('meta[name="theme-color"]').content = COLORS[State.options.darkMode ? 'dark' : 'light'].bg;
     press('btn-toggle-anim', State.options.animations);
     press('btn-toggle-labels', State.options.fullLabels);
+    press('btn-toggle-code', State.options.advancedInput);
 
     // Graphs
     press('btn-toggle-cartesian', State.options.cartesianMode);
@@ -515,6 +527,7 @@ function updateMobileLayout() {
             const style = window.getComputedStyle(mathInput);
             const font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
             mathW = getTextWidth(mathInput.value || mathInput.placeholder || '', font);
+            if (mathInput.readOnly) mathW += 14; // its frame
             mathInput.style.width = `${mathW + 8}px`; // Add small padding buffer
         }
 
@@ -535,6 +548,9 @@ function updateMobileLayout() {
         // Total fixed overhead ~105px
         const fixedOverhead = 105;
         const totalRequired = mathW + nameW + fixedOverhead + controlsWidth;
+
+        // The values at the sides are the first to leave: two of them, with their arrows and the space around
+        if (box.id !== 'box-h') box.classList.toggle('tight', totalRequired + 172 > box.clientWidth);
 
         if (totalRequired > box.clientWidth) {
             box.classList.add('compact-mode');
@@ -610,11 +626,6 @@ function syncStateToLimitsUI() {
     setVal('sample-interval-input', State.options.samplingExactInterval !== null ? State.options.samplingExactInterval : '');
 
     paintSliders();
-
-    const advToggle = document.getElementById('toggle-advanced-input');
-    if (advToggle && document.activeElement !== advToggle && advToggle.checked !== State.options.advancedInput) {
-        advToggle.checked = State.options.advancedInput;
-    }
 }
 
 function applyLimitFromUI(minId, maxId, scaleKey, offsetKey) {
@@ -674,76 +685,7 @@ function initTuneMenu() {
             State.options.samplingExactInterval = parseFloat(e.target.value) > 0 ? parseFloat(e.target.value) : null;
             scheduleSave();
         });
-
-        document.getElementById('toggle-advanced-input').addEventListener('change', (e) => {
-            State.options.advancedInput = e.target.checked;
-            if (!State.options.advancedInput) {
-                ['f', 'g', 'h'].forEach(key => {
-                    State.functions[key].isJS = false;
-                });
-                compileMath();
-            }
-            updateUIFromState();
-            syncStateToLimitsUI();
-            scheduleSave();
-        });
     }
-
-    // Advanced JS Modal
-    let editingJSKey = null;
-    const jsModal = document.getElementById('js-editor-modal');
-    const jsTextarea = document.getElementById('js-editor-textarea');
-
-    ['f', 'g', 'h'].forEach(key => {
-        const codeBtn = document.getElementById(`code-${key}`);
-        if (codeBtn) {
-            codeBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                editingJSKey = key;
-                jsTextarea.value = State.functions[key].jsCode || `return ${State.functions[key].expr};`;
-                const title = document.getElementById('js-editor-title');
-                title.textContent = `${nameOf(key)}(x)`;
-                title.style.color = State.functions[key].color;
-                show(jsModal, true);
-                jsTextarea.focus();
-            });
-        }
-    });
-
-    let isClearing = false;
-    const clearBtn = document.getElementById('js-editor-clear');
-    if (clearBtn) {
-        clearBtn.addEventListener('click', () => {
-            isClearing = true;
-            if (editingJSKey) {
-                State.functions[editingJSKey].isJS = false;
-                State.functions[editingJSKey].jsCode = '';
-                updateUIFromState();
-                compileMath();
-                scheduleSave();
-            }
-            show(jsModal, false);
-            setTimeout(() => { isClearing = false; }, 0);
-        });
-    }
-
-    document.getElementById('js-editor-close').addEventListener('click', () => {
-        if (isClearing) return;
-        if (editingJSKey) {
-            State.functions[editingJSKey].isJS = true;
-            State.functions[editingJSKey].jsCode = jsTextarea.value;
-            updateUIFromState();
-            compileMath();
-            scheduleSave();
-        }
-        show(jsModal, false);
-    });
-
-    jsModal.addEventListener('click', (e) => {
-        if (e.target === jsModal) {
-            document.getElementById('js-editor-close').click();
-        }
-    });
 }
 
 // The settings open from their button, the information above everything, the first hint goes away by itself
@@ -785,8 +727,7 @@ function initPanels() {
 
     document.addEventListener('keydown', e => {
         if (e.key !== 'Escape') return;
-        const editor = document.getElementById('js-editor-modal');
-        if (isOpen(editor)) document.getElementById('js-editor-close').click();
+        if (isOpen(document.getElementById('code-modal'))) Code.close();
         else if (isOpen(info)) openInfo(false);
         else openSettings(false);
     });
@@ -880,6 +821,20 @@ function initUI() {
         State.options.fullLabels = !State.options.fullLabels;
         updateUIFromState();
     });
+
+    // Functions in code. Without it they go back to their formulas, and with it again to their code
+    document.getElementById('btn-toggle-code').addEventListener('click', () => {
+        const on = State.options.advancedInput = !State.options.advancedInput;
+        Object.values(State.functions).forEach(func => {
+            if (!on) func.hadCode = func.isJS;
+            func.isJS = on && Boolean(func.hadCode);
+        });
+        compileMath();
+        clearTraces();
+        updateUIFromState();
+        updateMobileLayout();
+    });
+    Code.init();
 
     // Function inputs
     ['f', 'g', 'h'].forEach(key => {
