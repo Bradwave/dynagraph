@@ -60,6 +60,7 @@ body.dark-mode {
     box-sizing: border-box;
     user-select: none;
     -webkit-user-select: none;
+    -webkit-touch-callout: none;
     -webkit-tap-highlight-color: transparent;
     scrollbar-width: thin;
     scrollbar-color: var(--color-border-strong) transparent;
@@ -215,23 +216,30 @@ canvas {
 }
 
 /* A function: tinted from the left with its color */
+/* The color of a box changes little by little too */
+@property --box {
+    syntax: "<color>";
+    inherits: true;
+    initial-value: gray;
+}
 .function-box {
-    --edge: color-mix(in srgb, var(--func-color, gray) 32%, transparent);
+    --box: var(--func-color, gray);
+    --edge: color-mix(in srgb, var(--box) 32%, transparent);
     display: flex;
     align-items: center;
     gap: 10px;
     min-height: 52px;
     padding: 4px 6px 4px 12px;
     background: linear-gradient(90deg,
-            color-mix(in srgb, var(--func-color, gray) 13%, var(--color-bg)),
-            color-mix(in srgb, var(--func-color, gray) 3%, var(--color-bg)));
+            color-mix(in srgb, var(--box) 13%, var(--color-bg)),
+            color-mix(in srgb, var(--box) 3%, var(--color-bg)));
     border-radius: var(--radius);
     box-shadow: inset 0 0 0 1px var(--edge);
     cursor: pointer;
-    transition: box-shadow var(--slow) var(--ease), opacity var(--slow) var(--ease);
+    transition: --box var(--slow) var(--ease), box-shadow var(--slow) var(--ease), opacity var(--slow) var(--ease);
 }
 .function-box.selected {
-    --edge: var(--func-color);
+    --edge: var(--box);
 }
 .function-box.off {
     opacity: 0.45;
@@ -369,10 +377,6 @@ body.animations-enabled .off .func-arrow {
     background-color: color-mix(in srgb, var(--tint) 17%, transparent);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 42%, transparent);
 }
-.icon-btn:disabled {
-    opacity: 0.35;
-    pointer-events: none;
-}
 #btn-drag-pan.active {
     --tint: var(--color-green);
 }
@@ -397,11 +401,39 @@ body.animations-enabled .off .func-arrow {
     border-radius: var(--radius-dock);
     box-shadow: inset 0 0 0 1px var(--color-border);
 }
-.options-container > .icon-btn {
+.options-container > .icon-btn, #btn-sync {
     border-radius: 10px;
 }
-.options-container > .icon-btn .icon {
+.options-container > .icon-btn .icon, #btn-sync .icon {
     font-size: 24px;
+}
+
+/* The two inputs: two points on a line, or one point in two colors. With only one input the button goes away */
+#sync-group {
+    display: flex;
+    gap: 2px;
+    width: 53px;
+    overflow: hidden;
+    transition: width var(--slow) var(--ease), margin var(--slow) var(--ease), opacity var(--slow) var(--ease), visibility 0s;
+}
+#sync-group.gone {
+    width: 0;
+    margin-right: -2px;
+    opacity: 0;
+    visibility: hidden;
+    transition-delay: 0s, 0s, 0s, var(--slow);
+}
+#btn-sync :is(path, circle) {
+    transition: translate var(--slow) var(--ease), scale var(--slow) var(--ease), opacity var(--slow) var(--ease);
+}
+#btn-sync .arms {
+    transform-origin: 12px 12px;
+}
+#btn-sync:not(.active) {
+    .arms { scale: 0.7; opacity: 0; }
+    .half { opacity: 0; transition-duration: var(--fast); }
+    .point-g { translate: -5px; }
+    .point-f { translate: 5px; }
 }
 .divider {
     align-self: center;
@@ -622,7 +654,6 @@ body.animations-enabled :is([data-on="gf"] #wire-chain, [data-on="fg"] #wire-cha
     height: 32px;
     padding: 0 4px;
     color: var(--color-text-muted);
-    transition: opacity var(--slow) var(--ease);
 }
 #btn-reset-cart-size {
     width: 30px;
@@ -641,12 +672,13 @@ body.animations-enabled :is([data-on="gf"] #wire-chain, [data-on="fg"] #wire-cha
 #btn-reset-cart-size {
     transition: width var(--slow) var(--ease), margin var(--slow) var(--ease), opacity var(--slow) var(--ease), color var(--fast);
 }
-.segmented-control, .menu-line {
-    transition: opacity var(--slow) var(--ease);
+/* The space above a closed part closes with it */
+.menu-scroll > .fold {
+    transition: margin var(--slow) var(--ease), grid-template-rows var(--slow) var(--ease), opacity var(--slow) var(--ease), visibility 0s;
 }
-.disabled {
-    opacity: 0.35;
-    pointer-events: none;
+.menu-scroll > .fold.gone {
+    margin-top: -10px;
+    transition-delay: 0s, 0s, 0s, var(--slow);
 }
 
 .segmented-control {
@@ -851,6 +883,11 @@ label.tune-row {
 }
 .hint-mobile {
     display: none;
+}
+@media (hover: hover) {
+    .touch-only {
+        display: none !important;
+    }
 }
 @media (hover: none) {
     .hint-desktop {
@@ -1188,6 +1225,9 @@ body.drag-pan-active .cartesian-box.resize-hover, .cartesian-box.resize-hover {
         flex: 1;
         height: 48px;
     }
+    #btn-sync {
+        height: 48px;
+    }
 }
 
 /* A phone on its side: the functions in a row, the buttons at the edge of the graph */
@@ -1222,6 +1262,16 @@ body.drag-pan-active .cartesian-box.resize-hover, .cartesian-box.resize-hover {
     }
     .options-container .divider {
         display: none;
+    }
+    #sync-group {
+        width: 44px;
+        height: 44px;
+        transition-property: height, margin, opacity, visibility;
+    }
+    #sync-group.gone {
+        width: 44px;
+        height: 0;
+        margin: 0 0 -2px;
     }
     .floating-menu {
         --from: 100% calc(100% - 26px);

@@ -107,14 +107,36 @@ const outerKey = () => OUTER[State.options.compose] || null;
 const startsAt = key => State.functions[key].enabled && (!innerKey() || innerKey() === key);
 const hasThirdAxis = () => Boolean(outerKey()) && (startsAt('f') || startsAt('g'));
 
+// The axes of a graph. The first one goes from x to f(x) and g(x). The second one goes from there to h, or from x
+// straight to g(f(x)) when one function feeds the other
+const KEYS = { input: ['scaleInput', 'offsetIn'], output: ['scaleF', 'offsetOut'], comp: ['scaleH', 'offsetComp'] };
+const graphAxes = first => first ? ['input', 'output'] : [shownInner ? 'input' : 'output', 'comp'];
+function graphKeys(first) {
+    const [x, y] = graphAxes(first).map(name => KEYS[name]);
+    return { scaleX: x[0], offsetX: x[1], scaleY: y[0], offsetY: y[1] };
+}
+
 const nameOf = key => State.functions[key].name || key;
 const isSelected = key => key !== 'h' && (innerKey() ? key === innerKey() : State.linkInputs || key === State.selectedFunction);
 
+// The chain before its order changed: the new one starts from there
+let was = null;
+
 function setCompose(mode) {
+    const first = innerKey() || (outerKey() && INNER[mode] && startsAt(INNER[mode]) ? INNER[mode] : null);
+    const before = first && { first, then: outerKey() };
     State.options.compose = mode;
     if (innerKey()) {
         State.functions.f.enabled = State.functions.g.enabled = true;
         State.selectedFunction = innerKey();
+        if (before) {
+            Motion.stopGlide(State.inputs);
+            State.inputs[innerKey()] = State.inputs[first]; // the same x, in the other order
+            was = before;
+            Motion.set('swap', 1 - Motion.get('swap'));
+            const changed = before.then === 'h' ? '#cartesian-canvas-h, .composed > *' : '.composed > *, .func-live-val, .func-live-val-stack';
+            if (!Motion.still()) document.querySelectorAll(changed).forEach(el => el.animate({ opacity: [0, 1] }, { duration: 420, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' }));
+        }
     }
     clearTraces();
     updateUIFromState();
@@ -304,11 +326,17 @@ function updateUIFromState() {
         document.getElementById('composed-formula').textContent = composedFormula();
         document.getElementById('code-h').classList.add('hidden');
     }
-    document.getElementById('btn-sync').disabled = Boolean(inner);
+    // What would do nothing is not there
+    const apply = (id, on) => {
+        show(document.getElementById(id), on);
+        document.getElementById(id).inert = !on;
+    };
+    apply('sync-group', !inner);
+    apply('cartesian-size-group', State.options.cartesianMode);
+    apply('connection-group', hasThirdAxis());
     Wires.update();
 
     press('btn-sync', State.linkInputs, State.linkInputs ? 'The two inputs move together' : 'Each input moves on its own');
-    setIcon(document.querySelector('#btn-sync .icon'), State.linkInputs ? 'link' : 'unlink');
     press('btn-drag-pan', State.options.dragPanActive);
     document.body.classList.toggle('drag-pan-active', State.options.dragPanActive);
     press('btn-toggle-dark', false, State.options.darkMode ? 'Light' : 'Dark');
@@ -322,10 +350,8 @@ function updateUIFromState() {
     show(document.getElementById('cartesian-container'), State.options.cartesianMode);
     show(document.getElementById('cartesian-box-h'), hasThirdAxis());
     document.querySelector('.canvas-wrapper').classList.toggle('graphs-on', State.options.cartesianMode);
-    document.getElementById('cartesian-size-group').classList.toggle('disabled', !State.options.cartesianMode);
 
     const ways = document.getElementById('comp-connection-type');
-    ways.classList.toggle('disabled', !hasThirdAxis());
     [...ways.children].forEach((btn, i) => {
         const on = btn.dataset.val === State.options.compConnection;
         btn.classList.toggle('active', on);
@@ -421,9 +447,39 @@ function initTips() {
         }, delay);
     };
     document.addEventListener('pointerover', e => { if (e.pointerType === 'mouse') ask(e.target.closest?.(NAMED) || null, 450); });
+
+    // With a finger: hold a button to read what it does. Then letting go does not press it
+    let held = null;
+    document.addEventListener('pointerdown', e => {
+        hide();
+        held = null;
+        const element = e.target.closest?.(NAMED);
+        if (e.pointerType === 'mouse' || !element || e.target.matches('input') || element.id.startsWith('vis-')) return; // that one opens the colors
+        held = { x: e.clientX, y: e.clientY };
+        ask(element, 450);
+    }, { capture: true, passive: true });
+    document.addEventListener('pointermove', e => {
+        if (held && Math.hypot(e.clientX - held.x, e.clientY - held.y) > 14) hide();
+    }, { passive: true });
+    document.addEventListener('pointerup', () => {
+        if (!held) return;
+        held.read = !tip.classList.contains('gone');
+        if (held.read) timer = setTimeout(hide, 1200);
+        else hide();
+    });
+    document.addEventListener('pointercancel', hide);
+    document.addEventListener('contextmenu', e => { if (held && over) e.preventDefault(); });
+    document.addEventListener('click', e => {
+        if (held?.read) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+        }
+        held = null;
+    }, true);
+
     document.addEventListener('focusin', e => { if (e.target.matches(':focus-visible') && e.target.matches(NAMED)) ask(e.target, 0); });
-    ['pointerdown', 'focusout', 'keydown', 'wheel'].forEach(type => document.addEventListener(type, hide, { capture: true, passive: true }));
-    document.documentElement.addEventListener('pointerleave', hide);
+    ['focusout', 'keydown', 'wheel'].forEach(type => document.addEventListener(type, () => { if (!held?.read) hide(); }, { capture: true, passive: true }));
+    document.documentElement.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') hide(); });
 
     // The lights of the page and those of the canvas follow the same clock
     document.addEventListener('animationstart', e => {
@@ -606,10 +662,6 @@ function initTuneMenu() {
             scheduleSave();
         });
 
-        const updateDensitySlider = () => {
-            document.getElementById('density-group').classList.toggle('disabled', State.options.samplingExactInterval !== null);
-        };
-
         document.getElementById('sample-start-input').addEventListener('change', (e) => {
             State.options.samplingStartVal = e.target.value !== '' ? parseFloat(e.target.value) : null;
             scheduleSave();
@@ -620,10 +672,8 @@ function initTuneMenu() {
         });
         document.getElementById('sample-interval-input').addEventListener('change', (e) => {
             State.options.samplingExactInterval = parseFloat(e.target.value) > 0 ? parseFloat(e.target.value) : null;
-            updateDensitySlider();
             scheduleSave();
         });
-        updateDensitySlider();
 
         document.getElementById('toggle-advanced-input').addEventListener('change', (e) => {
             State.options.advancedInput = e.target.checked;
@@ -974,6 +1024,8 @@ function initUI() {
     if (densitySlider) {
         densitySlider.addEventListener('input', (e) => {
             State.options.samplingDensity = parseFloat(e.target.value);
+            State.options.samplingExactInterval = null; // one or the other
+            document.getElementById('sample-interval-input').value = '';
             paintSliders();
             scheduleSave();
         });
@@ -1019,10 +1071,10 @@ function initUI() {
             const dynaCenterPx_X = fx * dynaW;
             const dynaCenterPx_Y = fy * dynaW;
 
-            const scaleKeyX = isFg ? 'scaleInput' : 'scaleF';
-            const offsetKeyX = isFg ? 'offsetIn' : 'offsetOut';
-            const scaleKeyY = isFg ? 'scaleF' : 'scaleH';
-            const offsetKeyY = isFg ? 'offsetOut' : 'offsetComp';
+            const scaleKeyX = graphKeys(isFg).scaleX;
+            const offsetKeyX = graphKeys(isFg).offsetX;
+            const scaleKeyY = graphKeys(isFg).scaleY;
+            const offsetKeyY = graphKeys(isFg).offsetY;
 
             let newScaleX = State.view[scaleKeyX] * zoomRatio;
             let newScaleY = State.view[scaleKeyY] * zoomRatio;
@@ -1071,6 +1123,9 @@ function initUI() {
 }
 
 // Math Evaluation
+// Only real numbers: x^(1/3) has a value for a negative x, sqrt(x) has none
+window.math?.config({ predictable: true });
+
 function compileMath() {
     ['f', 'g', 'h'].forEach(key => {
         const func = State.functions[key];
@@ -1223,10 +1278,10 @@ function getCartesianHoverTarget(e) {
     const h = hoverBox.clientHeight;
 
     const dynaW = stage.w;
-    const scaleKeyX = isFg ? 'scaleInput' : 'scaleF';
-    const offsetKeyX = isFg ? 'offsetIn' : 'offsetOut';
-    const scaleKeyY = isFg ? 'scaleF' : 'scaleH';
-    const offsetKeyY = isFg ? 'offsetOut' : 'offsetComp';
+    const scaleKeyX = graphKeys(isFg).scaleX;
+    const offsetKeyX = graphKeys(isFg).offsetX;
+    const scaleKeyY = graphKeys(isFg).scaleY;
+    const offsetKeyY = graphKeys(isFg).offsetY;
 
     const minLogicX = (0 - dynaW / 2 - State.view[offsetKeyX]) / State.view[scaleKeyX];
     const maxLogicX = (dynaW - dynaW / 2 - State.view[offsetKeyX]) / State.view[scaleKeyX];
@@ -1238,7 +1293,7 @@ function getCartesianHoverTarget(e) {
 
     const clamp = (v, max) => Math.max(0, Math.min(max, v));
 
-    if (isFg) {
+    if (isFg || innerKey()) { // x is on both graphs when there is a chain
         if (startsAt('f')) {
             const pxF = logicToPxX(State.inputs.f, minLogicX, maxLogicX, w);
             const pyF = clamp(logicToPxY(0, minLogicY, maxLogicY, h), h);
@@ -1314,10 +1369,10 @@ function handleCartesianDown(e) {
         State.cartDragState.startW = State.cartesianDimensions[boxKey].w;
         State.cartDragState.startH = State.cartesianDimensions[boxKey].h;
 
-        State.cartDragState.startScaleX = State.view[isFg ? 'scaleInput' : 'scaleF'];
-        State.cartDragState.startScaleY = State.view[isFg ? 'scaleF' : 'scaleH'];
-        State.cartDragState.startOffsetX = State.view[isFg ? 'offsetIn' : 'offsetOut'];
-        State.cartDragState.startOffsetY = State.view[isFg ? 'offsetOut' : 'offsetComp'];
+        State.cartDragState.startScaleX = State.view[graphKeys(isFg).scaleX];
+        State.cartDragState.startScaleY = State.view[graphKeys(isFg).scaleY];
+        State.cartDragState.startOffsetX = State.view[graphKeys(isFg).offsetX];
+        State.cartDragState.startOffsetY = State.view[graphKeys(isFg).offsetY];
 
         e.preventDefault();
         e.stopPropagation();
@@ -1333,8 +1388,8 @@ function handleCartesianDown(e) {
             State.cartDragState.startY = e.clientY;
 
             const isFg = hoverBox.id === 'cartesian-box-fg';
-            State.cartDragState.startOffsetX = State.view[isFg ? 'offsetIn' : 'offsetOut'];
-            State.cartDragState.startOffsetY = State.view[isFg ? 'offsetOut' : 'offsetComp'];
+            State.cartDragState.startOffsetX = State.view[graphKeys(isFg).offsetX];
+            State.cartDragState.startOffsetY = State.view[graphKeys(isFg).offsetY];
 
             e.preventDefault();
             e.stopPropagation();
@@ -1361,8 +1416,8 @@ function handleCartesianMove(e) {
         if (State.cartDragState.type === 'input') {
             document.body.style.cursor = 'grabbing';
             const isFg = State.cartDragState.box === 'cartesian-box-fg';
-            const scaleKeyX = isFg ? 'scaleInput' : 'scaleF';
-            const offsetKeyX = isFg ? 'offsetIn' : 'offsetOut';
+            const scaleKeyX = graphKeys(isFg).scaleX;
+            const offsetKeyX = graphKeys(isFg).offsetX;
 
             const box = document.getElementById(State.cartDragState.box);
             const rect = box.getBoundingClientRect();
@@ -1459,10 +1514,10 @@ function handleCartesianMove(e) {
             State.cartesianDimensions.isCustom = true;
             applyCartesianDimensions();
         } else if (State.cartDragState.type === 'axis') {
-            const scaleKeyX = isFg ? 'scaleInput' : 'scaleF';
-            const offsetKeyX = isFg ? 'offsetIn' : 'offsetOut';
-            const scaleKeyY = isFg ? 'scaleF' : 'scaleH';
-            const offsetKeyY = isFg ? 'offsetOut' : 'offsetComp';
+            const scaleKeyX = graphKeys(isFg).scaleX;
+            const offsetKeyX = graphKeys(isFg).offsetX;
+            const scaleKeyY = graphKeys(isFg).scaleY;
+            const offsetKeyY = graphKeys(isFg).offsetY;
 
             const box = document.getElementById(State.cartDragState.box);
             const rect = box.getBoundingClientRect();
@@ -1501,9 +1556,9 @@ function handleCartesianMove(e) {
                 State.view[offsetKeyY] = startOffset + anchorLogic * (startScale - newScale);
             }
         } else if (State.cartDragState.type === 'pan') {
-            const scaleKeyX = isFg ? 'scaleInput' : 'scaleF';
-            const offsetKeyX = isFg ? 'offsetIn' : 'offsetOut';
-            const offsetKeyY = isFg ? 'offsetOut' : 'offsetComp';
+            const scaleKeyX = graphKeys(isFg).scaleX;
+            const offsetKeyX = graphKeys(isFg).offsetX;
+            const offsetKeyY = graphKeys(isFg).offsetY;
 
             const box = document.getElementById(State.cartDragState.box);
             const dynaDx = dx * (stage.w / box.clientWidth);
@@ -1597,10 +1652,10 @@ function handleCartesianTouchDown(e) {
         State.cartPinchState.initialDistX = Math.abs(dx);
         State.cartPinchState.initialDistY = Math.abs(dy);
 
-        State.cartPinchState.initialScaleX = State.view[isFg ? 'scaleInput' : 'scaleF'];
-        State.cartPinchState.initialScaleY = State.view[isFg ? 'scaleF' : 'scaleH'];
-        State.cartPinchState.initialOffsetX = State.view[isFg ? 'offsetIn' : 'offsetOut'];
-        State.cartPinchState.initialOffsetY = State.view[isFg ? 'offsetOut' : 'offsetComp'];
+        State.cartPinchState.initialScaleX = State.view[graphKeys(isFg).scaleX];
+        State.cartPinchState.initialScaleY = State.view[graphKeys(isFg).scaleY];
+        State.cartPinchState.initialOffsetX = State.view[graphKeys(isFg).offsetX];
+        State.cartPinchState.initialOffsetY = State.view[graphKeys(isFg).offsetY];
 
         const rect = box.getBoundingClientRect();
         State.cartPinchState.centerX = ((t1.clientX + t2.clientX) / 2) - rect.left - box.clientLeft;
@@ -1624,10 +1679,10 @@ function handleCartesianTouchMove(e) {
         if (!box) return;
         const isFg = box.id === 'cartesian-box-fg';
 
-        const scaleKeyX = isFg ? 'scaleInput' : 'scaleF';
-        const offsetKeyX = isFg ? 'offsetIn' : 'offsetOut';
-        const scaleKeyY = isFg ? 'scaleF' : 'scaleH';
-        const offsetKeyY = isFg ? 'offsetOut' : 'offsetComp';
+        const scaleKeyX = graphKeys(isFg).scaleX;
+        const offsetKeyX = graphKeys(isFg).offsetX;
+        const scaleKeyY = graphKeys(isFg).scaleY;
+        const offsetKeyY = graphKeys(isFg).offsetY;
 
         const t1 = e.touches[0];
         const t2 = e.touches[1];
@@ -2258,15 +2313,22 @@ function takeSpacing() {
 }
 
 // Say where every moving value should be; Motion takes it there
-let shownOuter = null;
+const after = { f: null, g: null }; // what comes after each function, also while it fades away
+let shownInner = null;
 let shownLink = '';
 function aimMotion() {
     const outer = outerKey();
-    if (outer) shownOuter = outer;
+    if (outer) shownInner = innerKey();
+    ['f', 'g'].forEach(k => {
+        if (outer && startsAt(k)) after[k] = outer;
+        else if (!Motion.get(k)) after[k] = null;
+    });
+    Motion.aim('swap', 0);
 
     const wait = introStart === null ? 0 : Math.max(0, introStart + 700 - performance.now());
     ['f', 'g'].forEach((k, i) => {
         Motion.aim(k, startsAt(k) ? 1 : 0, { delay: wait + (wait ? i * 140 : 0), duration: wait ? 620 : undefined });
+        Motion.aim(`second_${k}`, outer === k ? 1 : 0, { delay: wait, duration: wait ? 620 : undefined });
         Motion.aim(`samples_${k}`, State.functions[k].sampling && startsAt(k) ? 1 : 0, { delay: wait && wait + 400, duration: 700 });
     });
     Motion.aim('axes', 1, { duration: 1000 });
@@ -2284,9 +2346,9 @@ function aimMotion() {
     const link = `${State.options.compose}|${State.options.compConnection}`;
     if (link !== shownLink) {
         shownLink = link;
-        if (outer) Motion.set('link', 0);
+        if (outer && !Motion.get('swap')) Motion.set('link', 0);
     }
-    Motion.aim('link', hasThirdAxis() ? 1 : 0, { delay: hasThirdAxis() ? wait + 200 : 0, duration: hasThirdAxis() ? undefined : 180 });
+    Motion.aim('link', hasThirdAxis() ? 1 : 0, { delay: hasThirdAxis() ? wait + 200 : 0 });
 }
 
 const linkedColor = () => mixColors(State.functions.f.color, State.functions.g.color);
@@ -2294,11 +2356,27 @@ const linkedColor = () => mixColors(State.functions.f.color, State.functions.g.c
 // What an axis measures: x, then f(x) and g(x), then h(f(x)) and h(g(x))
 function axisName(axis) {
     if (axis === 'input') return [{ text: 'x', color: getThemeColor('text'), alpha: 1 }];
-    return ['f', 'g'].map(k => ({
-        text: axis === 'output' ? `${nameOf(k)}(x)` : `${nameOf(shownOuter || 'h')}(${nameOf(k)}(x))`,
-        color: axis === 'output' ? State.functions[k].color : secondColor(k),
-        alpha: Motion.get(k)
-    })).filter(part => part.alpha > 0).flatMap((part, i) => i ? [{ ...part, text: ' ' }, part] : [part]);
+    const name = (k, then) => axis === 'output' ? { text: `${nameOf(k)}(x)`, color: State.functions[k].color }
+        : { text: `${nameOf(then)}(${nameOf(k)}(x))`, color: secondColor(k, then) };
+    return sideBySide(shownChains().filter(k => axis === 'output' || after[k]).map(k => {
+        const mix = swapping(k), part = { ...name(k, after[k]), alpha: mix ? 1 : Motion.get(k) };
+        const old = mix && name(was.first, was.then);
+        return old && old.text !== part.text ? { ...part, was: old, mix } : part;
+    }));
+}
+
+const sideBySide = parts => parts.filter(part => part.alpha > 0 && part.text !== ' ')
+    .flatMap((part, i, all) => i ? [{ text: ' ', color: part.color, alpha: Math.min(all[i - 1].alpha, part.alpha) }, part] : [part]);
+
+// A text that becomes another one rolls over: the old one leaves from the top, the new one comes from below
+function roll(mix, write) {
+    if (mix > 0.5) write(true, 10 * (mix - 1), mix * 2 - 1);
+    else write(false, 10 * mix, 1 - mix * 2);
+}
+
+function nameWidth(context, name) {
+    const width = part => context.measureText(part.text).width;
+    return name.reduce((sum, part) => sum + (part.was ? width(part) + (width(part.was) - width(part)) * part.mix : width(part)) * part.alpha, 0);
 }
 
 function drawName(context, name, x, y, font, alpha = 1) {
@@ -2310,11 +2388,15 @@ function drawName(context, name, x, y, font, alpha = 1) {
     context.lineJoin = 'round';
     context.strokeStyle = getThemeColor('bg');
     name.forEach(part => {
-        context.globalAlpha = part.alpha * alpha;
-        context.strokeText(part.text, x, y);
-        context.fillStyle = part.color;
-        context.fillText(part.text, x, y);
-        x += context.measureText(part.text).width * part.alpha;
+        const write = ({ text, color }, up, shown) => {
+            context.globalAlpha = part.alpha * alpha * shown;
+            context.strokeText(text, x, y + up);
+            context.fillStyle = color;
+            context.fillText(text, x, y + up);
+        };
+        if (part.was) roll(part.mix, (old, up, shown) => write(old ? part.was : part, up, shown));
+        else write(part, 0, 1);
+        x += nameWidth(context, [part]);
     });
     context.restore();
 }
@@ -2333,7 +2415,44 @@ function apart(name, a, b, widthA, widthB, amount = 1) {
     return [a - push, b + push];
 }
 
-const secondColor = key => shownOuter === 'h' ? shadeColor(State.functions[key].color, 20) : State.functions[shownOuter].color;
+const secondColor = (key, then = after[key]) => then && then !== 'h' ? State.functions[then].color : shadeColor(State.functions[key].color, 20);
+
+// The functions to draw from the first axis. While the order changes the old chain and the new one are the same drawing
+const swapping = key => was && innerKey() === key ? Motion.get('swap') : 0;
+const shownChains = () => ['f', 'g'].filter(k => swapping(k) || (Motion.get(k) > 0 && !(innerKey() && swapping(innerKey()) && k === was.first)));
+
+// The values from an input on, and where they are: on their way from the old order, when it has just changed
+function chainOf(key, x = State.inputs[key]) {
+    const values = (first, then) => {
+        const mid = evalFunc(first, x), color = State.functions[first].color;
+        return { first, then, x, mid, end: then && !isNaN(mid) ? evalFunc(then, mid) : NaN, color, compColor: then ? secondColor(first, then) : color };
+    };
+    const now = values(key, after[key]), mix = swapping(key);
+    if (!mix) return { ...now, atMid: now.mid, atEnd: now.end, alpha: Motion.get(key), growMid: 1, growEnd: 1 };
+    const old = values(was.first, was.then), between = (a, b) => isNaN(b) ? a : a + (b - a) * mix;
+    return {
+        ...now, old, mix, alpha: 1,
+        atMid: between(now.mid, old.mid), growMid: isNaN(old.mid) ? 1 - mix : 1,
+        atEnd: between(now.end, old.end), growEnd: isNaN(old.end) ? 1 - mix : 1,
+        color: mixColors(old.color, now.color, mix), compColor: mixColors(old.compColor, now.compColor, mix)
+    };
+}
+
+// The words next to the three points of a chain
+function wordsOf({ first, then, x, mid, end, color, compColor }, brief) {
+    const { view, options } = State, text = getThemeColor('text');
+    const a = formatVal(x, view.scaleInput), b = formatVal(mid, view.scaleF), c = formatVal(end, view.scaleH);
+    if (!options.fullLabels) return { in: a, mid: b, end: c };
+    const last = [{ text: nameOf(then || 'h'), color: compColor }, { text: '(', color: text }, { text: b, color }, { text: ') = ', color: text }, { text: c, color: compColor }];
+    return {
+        in: a,
+        mid: [{ text: nameOf(first), color }, { text: '(', color: text }, { text: a, color }, { text: ') = ', color: text }, { text: b, color }],
+        end: brief ? last : [
+            { text: nameOf(then || 'h'), color: compColor }, { text: '(', color: text }, { text: nameOf(first), color }, { text: '(', color: text }, { text: a, color },
+            { text: ')) = ', color: text }, ...last
+        ]
+    };
+}
 
 // Write a live value in a function box, only when it changes
 function showValue(id, value, color) {
@@ -2363,7 +2482,7 @@ function draw() {
     const { view, options } = State;
     const third = Motion.get('third');
     const axes = Motion.get('axes');
-    const outer = shownOuter;
+    const outer = outerKey();
     const link = Motion.get('link');
     const inner = innerKey();
 
@@ -2375,6 +2494,7 @@ function draw() {
     drawSpacingHandle(layout);
 
     const shown = ['g', 'f'].filter(k => Motion.get(k) > 0);
+    const chains = shownChains().reverse();
     const active = ['g', 'f'].filter(startsAt);
     const linked = State.linkInputs && active.length === 2;
     const conn = options.compConnection;
@@ -2385,58 +2505,42 @@ function draw() {
     // Samples and traces lie under everything else
     shown.forEach(key => {
         const color = State.functions[key].color;
-        const compColor = outer ? secondColor(key) : color;
+        const compColor = secondColor(key);
         const args = [y1, y2, y3, view.scaleInput, view.scaleF, view.scaleH, color, compColor];
         if (Motion.get(`samples_${key}`) > 0) drawSamples(key, State.inputs[key], ...args, view.offsetIn, view.offsetOut, view.offsetComp);
         if (State.functions[key].trace && startsAt(key)) drawTraces(State.traces[key], ...args, key, view.offsetIn, view.offsetOut, view.offsetComp);
     });
 
     // Values, labels and their places
-    const brief = stage.w < (shown.length === 2 ? 760 : 380); // no room for the whole h(f(1)) = h(2) = 0.91
+    const both = Math.min(Motion.get('f'), Motion.get('g'));
+    const together = Motion.get('linked') * both;
+    const brief = stage.w < (chains.length === 2 ? 760 : 380); // no room for the whole h(f(1)) = h(2) = 0.91
     const places = {};
-    shown.forEach(key => {
-        const text = getThemeColor('text');
-        const inX = State.inputs[key];
-        const outX = evalFunc(key, inX);
-        const color = State.functions[key].color;
-        const inText = formatVal(inX, view.scaleInput);
-        const outText = formatVal(outX, view.scaleF);
-
-        const p = places[key] = {
-            inX, outX, color,
-            labelTop: inText,
-            labelColor: linked ? linkedColor() : color,
-            labelBottom: options.fullLabels ? [
-                { text: nameOf(key), color }, { text: '(', color: text }, { text: inText, color }, { text: ') = ', color: text }, { text: outText, color }
-            ] : outText
-        };
+    chains.forEach(key => {
+        const p = places[key] = chainOf(key);
+        const words = wordsOf(p, brief), old = p.old && wordsOf(p.old, brief);
+        const label = at => old && labelText(old[at]) !== labelText(words[at]) ? { now: words[at], was: old[at], mix: p.mix } : words[at];
+        p.labelTop = label('in');
+        p.labelBottom = label('mid');
+        p.labelColor = mixColors(linkedColor(), p.color, together);
         p.widthIn = measureLabelWidth(ctx, p.labelTop);
         p.widthOut = measureLabelWidth(ctx, p.labelBottom);
-        p.in = labelX(logicXToPx(inX, view.scaleInput, view.offsetIn), p.widthIn);
-        p.out = labelX(logicXToPx(outX, view.scaleF, view.offsetOut), p.widthOut);
+        p.in = labelX(logicXToPx(p.x, view.scaleInput, view.offsetIn), p.widthIn);
+        p.out = labelX(logicXToPx(p.atMid, view.scaleF, view.offsetOut), p.widthOut);
 
-        showValue(`in-val-${key}`, inText, color);
-        showValue(`out-val-${key}`, outText, color);
+        showValue(`in-val-${key}`, formatVal(p.x, view.scaleInput), State.functions[key].color);
+        showValue(`out-val-${key}`, formatVal(p.mid, view.scaleF), State.functions[key].color);
 
-        if (outer && !isNaN(outX)) {
-            const compColor = secondColor(key);
-            p.outH = evalFunc(outer, outX);
-            const compText = formatVal(p.outH, view.scaleH);
-            const last = [{ text: nameOf(outer), color: compColor }, { text: '(', color: text }, { text: outText, color }, { text: ') = ', color: text }, { text: compText, color: compColor }];
-            p.labelComp = !options.fullLabels ? compText : brief ? last : [
-                { text: nameOf(outer), color: compColor }, { text: '(', color: text }, { text: nameOf(key), color }, { text: '(', color: text }, { text: inText, color },
-                { text: ')) = ', color: text }, ...last
-            ];
+        if (p.then && !isNaN(p.mid)) {
+            p.labelComp = label('end');
             p.widthComp = measureLabelWidth(ctx, p.labelComp);
-            p.comp = labelX(logicXToPx(p.outH, view.scaleH, view.offsetComp), p.widthComp);
+            p.comp = labelX(logicXToPx(p.atEnd, view.scaleH, view.offsetComp), p.widthComp);
         }
     });
 
     // Inputs above their axis, outputs below; side by side when they are close
-    const together = active.length === 2 || linked ? Motion.get('linked') : 0;
     if (places.f && places.g) {
         const { f, g } = places;
-        const both = Math.min(Motion.get('f'), Motion.get('g'));
         [['in', 'widthIn', both * (1 - together)], ['out', 'widthOut', both], ['comp', 'widthComp', both * link]].forEach(([at, width, amount]) => {
             if (isNaN(f[at] + g[at])) return;
             [g[at], f[at]] = apart(`side_${at}`, g[at], f[at], g[width], f[width], amount);
@@ -2451,45 +2555,44 @@ function draw() {
     // Boxes of the second step
     ['f', 'g'].forEach(key => {
         const p = numAxes === 3 && startsAt(key) ? places[key] : null;
-        const usable = p && !isNaN(p.outX);
-        const first = usable && (inner ? formatVal(p.inX, view.scaleInput) : formatVal(p.outX, view.scaleF));
-        showValue(`in-val-h-${key}`, usable ? first : null, usable && p.color);
-        showValue(`out-val-h-${key}`, usable && !isNaN(p.outH) ? formatVal(p.outH, view.scaleH) : null, usable && secondColor(key));
+        const usable = p && !isNaN(p.mid);
+        const first = usable && (inner ? formatVal(p.x, view.scaleInput) : formatVal(p.mid, view.scaleF));
+        showValue(`in-val-h-${key}`, usable ? first : null, usable && State.functions[key].color);
+        showValue(`out-val-h-${key}`, usable && !isNaN(p.end) ? formatVal(p.end, view.scaleH) : null, usable && secondColor(key));
     });
     if (inner && places[inner]) {
         const p = places[inner];
-        showValue(`in-val-${outer}`, formatVal(p.outX, view.scaleF), p.color);
-        showValue(`out-val-${outer}`, formatVal(p.outH ?? NaN, view.scaleH), secondColor(inner));
+        showValue(`in-val-${outer}`, formatVal(p.mid, view.scaleF), State.functions[inner].color);
+        showValue(`out-val-${outer}`, formatVal(p.end, view.scaleH), secondColor(inner));
     }
 
     // Arrows and points
     const labels = [];
     pulses.length = 0;
-    shown.forEach(key => {
+    chains.forEach(key => {
         const p = places[key];
-        const grow = Motion.get(key);
+        const grow = p.alpha * p.growMid;
         const split = linked ? (key === 'g' ? 'left' : 'right') : null;
-        drawDynagraphPair(p.inX, p.outX, y1, y2, view.scaleInput, view.scaleF, view.offsetIn, view.offsetOut, p.color, true, false, {
+        drawDynagraphPair(p.x, p.atMid, y1, y2, view.scaleInput, view.scaleF, view.offsetIn, view.offsetOut, p.color, true, false, {
             labelTop: p.labelTop, labelBottom: p.labelBottom, labelColor: p.labelColor, labelsToDraw: labels, splitMode: split,
-            atIn: p.in, atOut: p.out, alphaIn: key === 'g' ? 1 - together : 1,
+            atIn: p.in, atOut: p.out, alphaIn: key === 'g' ? 1 - Motion.get('linked') * Motion.get('f') : 1,
             hover: Motion.get(`hover_${key}`), skipLine: !show12, grow, pulse: 0
         });
 
-        if (!outer || link === 0 || grow < 1 || isNaN(p.outX)) return;
-        const compColor = secondColor(key);
-        const comp = {
-            parentColor: p.color, labelsToDraw: labels, labelBottom: p.labelComp, grow: link, atOut: p.comp
-        };
-        if (show23) drawDynagraphPair(p.outX, p.outH, y2, y3, view.scaleF, view.scaleH, view.offsetOut, view.offsetComp, compColor, true, true, { ...comp, pulse: 1 });
+        // The second step starts when the first one is half way, and goes back before it
+        const then = Math.min(link, Math.max(0, grow * 2 - 1)) * p.growEnd;
+        if (!p.then || then === 0 || isNaN(p.mid)) return;
+        const comp = { parentColor: p.color, labelsToDraw: labels, labelBottom: p.labelComp, grow: then, atOut: p.comp };
+        if (show23) drawDynagraphPair(p.atMid, p.atEnd, y2, y3, view.scaleF, view.scaleH, view.offsetOut, view.offsetComp, p.compColor, true, true, { ...comp, pulse: 1 });
         if (show13) {
-            drawDynagraphPair(p.inX, p.outH, y1, y3, view.scaleInput, view.scaleH, view.offsetIn, view.offsetComp, show23 ? p.color : compColor, true, true, {
+            drawDynagraphPair(p.x, p.atEnd, y1, y3, view.scaleInput, view.scaleH, view.offsetIn, view.offsetComp, show23 ? p.color : p.compColor, true, true, {
                 ...comp, labelsToDraw: show23 ? null : labels, skipInputPoint: true, pulse: show23 ? null : 0
             });
         }
     });
     drawName(ctx, axisName('input'), 12, y1 - 13, LABEL_FONT, axes);
     drawName(ctx, axisName('output'), 12, y2 - 13, LABEL_FONT, axes);
-    if (third > 0 && outer) drawName(ctx, axisName('comp'), 12, y3 - 13, LABEL_FONT, Math.min(axes, third));
+    if (third > 0) drawName(ctx, axisName('comp'), 12, y3 - 13, LABEL_FONT, Math.min(axes, third));
     covers.length = 0;
     labels.forEach(fn => fn());
 
@@ -2501,7 +2604,7 @@ function isAxisActive(name) {
     // The axis of a graph and the one of the dynagraph are the same: they light up together
     const cart = State.cartDragState.active ? State.cartDragState : State.cartDragState.hover;
     if (cart?.type === 'axis') {
-        const pair = cart.box === 'cartesian-box-fg' ? ['input', 'output'] : ['output', 'comp'];
+        const pair = graphAxes(cart.box === 'cartesian-box-fg');
         if (name === pair[cart.target === 'axis-x' ? 0 : 1]) return true;
     }
     const target = State.dragState.active ? State.dragState.axisTarget : State.hoverState.axisTarget;
@@ -2672,11 +2775,16 @@ function drawAxis(y, name, scale, offset, isScrolled = false, grow = 1) {
 
 const LABEL_FONT = 'bold 12px "Space Mono"';
 
-function measureLabelWidth(ctx, labelObj) {
-    if (!labelObj) return 0;
+// A label is a text, parts in different colours, or one of these becoming another: { now, was, mix }
+const labelText = label => Array.isArray(label) ? label.map(part => part.text).join('') : label;
+function measureLabelWidth(ctx, label) {
+    if (!label) return 0;
+    if (label.was) {
+        const now = measureLabelWidth(ctx, label.now);
+        return now + (measureLabelWidth(ctx, label.was) - now) * label.mix;
+    }
     ctx.font = LABEL_FONT;
-    const text = Array.isArray(labelObj) ? labelObj.map(seg => seg.text).join('') : labelObj;
-    return ctx.measureText(text).width + 16;
+    return ctx.measureText(labelText(label)).width + 16;
 }
 
 // Keep a label whole at the edges of the window; one that belongs to a point far outside goes with it
@@ -2689,7 +2797,6 @@ function labelX(px, width) {
 }
 
 function drawLabelBox(ctx, labelObj, x, y, defaultColor, anchor = 'bottom', alpha = 1) {
-    const segments = Array.isArray(labelObj) ? labelObj : [{ text: labelObj, color: defaultColor }];
     const w = measureLabelWidth(ctx, labelObj);
     const h = 22;
     const bx = x - w / 2;
@@ -2715,12 +2822,19 @@ function drawLabelBox(ctx, labelObj, x, y, defaultColor, anchor = 'bottom', alph
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.font = LABEL_FONT;
-    let currX = bx + 8;
-    segments.forEach(seg => {
-        ctx.fillStyle = seg.color || defaultColor;
-        ctx.fillText(seg.text, currX, by + h / 2 + 1);
-        currX += ctx.measureText(seg.text).width;
-    });
+    const write = (label, up, shown) => {
+        let currX = x - (measureLabelWidth(ctx, label) - 16) / 2;
+        ctx.globalAlpha = alpha * shown;
+        [label].flat().forEach(seg => {
+            ctx.fillStyle = seg.color || defaultColor;
+            ctx.fillText(seg.text ?? seg, currX, by + h / 2 + 1 + up);
+            currX += ctx.measureText(seg.text ?? seg).width;
+        });
+    };
+    if (labelObj.was) {
+        ctx.clip(); // the box is still the path
+        roll(labelObj.mix, (old, up, shown) => write(old ? labelObj.was : labelObj.now, up, shown));
+    } else write(labelObj, 0, 1);
     ctx.restore();
 }
 
@@ -2781,6 +2895,7 @@ function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, offsetI
 
     const appear = Math.min(1, grow * 3);
     const arrived = Math.max(0, (grow - 0.85) / 0.15);
+    const landed = Math.max(0, grow * 2 - 1); // its words, a little before
     const tipX = pxIn + (pxOut - pxIn) * grow;
     const tipY = y1 + (y2 - y1) * grow;
 
@@ -2861,7 +2976,7 @@ function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, offsetI
     if (labelsToDraw) {
         labelsToDraw.push(() => {
             if (labelTop && alphaIn > 0) drawLabelBox(ctx, labelTop, atIn ?? pxIn, y1 - 18, labelColor || color, 'bottom', appear * alphaIn);
-            if (labelBottom && !undefinedHere && arrived > 0) drawLabelBox(ctx, labelBottom, atOut ?? pxOut, y2 + 22, color, 'top', arrived);
+            if (labelBottom && !undefinedHere && landed > 0) drawLabelBox(ctx, labelBottom, atOut ?? pxOut, y2 + 22, color, 'top', landed);
         });
     }
 }
@@ -2884,7 +2999,7 @@ function sampleInputs(every = 1) {
 
 function drawSamples(key, currentX, y1, y2, y3, scaleIn, scaleOut, scaleH, color, compColor, offsetIn, offsetOut, offsetComp) {
     const { samplingDensity: density, sampleOpacity: customAlpha, compConnection: conn } = State.options;
-    const outer = Motion.get('third') > 0 ? shownOuter : null;
+    const outer = Motion.get('third') > 0 ? after[key] : null;
     const rare = density >= 25 ? 5 : density >= 15 ? 4 : density >= 10 ? 3 : density >= 5 ? 2 : 1; // fewer crosses where there is no output
 
     // The samples spread out from the point when they are switched on

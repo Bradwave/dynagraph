@@ -6,7 +6,7 @@ A web-based tool for exploring mathematical functions dynamically through parall
 - Interactive dynagraphs with draggable inputs of two functions _f(x)_ and _g(x)_
 - Composition on a third axis: _g(f(x))_, _f(g(x))_, or both into _h(x)_
 - Input linking across the two functions
-- Cartesian graphs of the same functions, with the same intervals as the axes
+- Cartesian graphs with the same intervals as the axes: _f_ and _g_ together, and their composition on a graph of its own
 - Tracing and sampling of function dynagraphs and cartesian plots
 - Rescalable axes and resizable elements (press `shift` to rescale and resize)
 - Dark mode
