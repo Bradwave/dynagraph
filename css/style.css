@@ -26,11 +26,15 @@
     --color-danger: #d1401a;
 
     --font-mono: 'Space Mono', monospace;
-    --radius: 4px;
-    --radius-dock: 10px;
+    --radius: 8px;
+    --radius-dock: 14px;
+    --shadow: 0 16px 48px -12px rgba(40, 25, 90, 0.28);
+
+    /* One way of moving for everything; js/motion.js has the same numbers */
     --ease: cubic-bezier(0.32, 0.72, 0, 1);
-    --fast: 160ms;
-    --slow: 380ms;
+    --fast: 180ms;
+    --slow: 420ms;
+    --beat: 2700ms;
     color-scheme: light;
 }
 
@@ -46,6 +50,7 @@ body.dark-mode {
     --color-glass: rgba(22, 20, 31, 0.88);
     --color-green: #80e535;
     --color-danger: #ff7a55;
+    --shadow: 0 16px 48px -12px rgba(0, 0, 0, 0.7);
     color-scheme: dark;
 }
 
@@ -66,6 +71,42 @@ input, textarea {
 
 [hidden], .hidden {
     display: none !important;
+}
+
+/* What opens comes up a little and appears; it closes the same way, faster */
+.pop {
+    transform-origin: var(--from, 50% 100%);
+    transition: opacity var(--slow) var(--ease), transform var(--slow) var(--ease), visibility 0s;
+}
+.pop.gone, .gone > .pop {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+    visibility: hidden;
+    pointer-events: none;
+    transition-duration: var(--fast), var(--fast), 0s;
+    transition-delay: 0s, 0s, var(--fast);
+}
+/* What unfolds pushes the rest */
+.fold {
+    display: grid;
+    grid-template-rows: 1fr;
+    transition: grid-template-rows var(--slow) var(--ease), opacity var(--slow) var(--ease), visibility 0s;
+}
+.fold.gone {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    visibility: hidden;
+    transition-delay: 0s, 0s, var(--slow);
+}
+.fold-inner {
+    min-height: 0;
+    overflow: hidden;
+}
+@keyframes rise {
+    from { opacity: 0; transform: translateY(10px); }
+}
+::view-transition-old(root), ::view-transition-new(root) {
+    animation-duration: var(--slow);
 }
 
 body {
@@ -109,9 +150,6 @@ button {
 .point-g {
     fill: var(--color-g);
 }
-.icon-sm { font-size: 15px; }
-.icon-md { font-size: 16px; }
-.icon-lg { font-size: 18px; }
 
 .app-container {
     display: flex;
@@ -123,9 +161,15 @@ button {
 
 .canvas-wrapper {
     position: relative;
+    isolation: isolate; /* nothing in here goes over the panel and its menu */
     flex: 1;
     min-height: 0;
     overflow: hidden;
+}
+.stage {
+    position: absolute;
+    inset: 0;
+    transition: left var(--slow) var(--ease);
 }
 canvas {
     display: block;
@@ -184,7 +228,7 @@ canvas {
     border-radius: var(--radius);
     box-shadow: inset 0 0 0 1px var(--edge);
     cursor: pointer;
-    transition: box-shadow var(--fast), opacity var(--slow);
+    transition: box-shadow var(--slow) var(--ease), opacity var(--slow) var(--ease);
 }
 .function-box.selected {
     --edge: var(--func-color);
@@ -265,69 +309,64 @@ input[type=number].math-input::-webkit-outer-spin-button {
     flex-direction: column;
     gap: 2px;
 }
-.func-live-val, .func-live-val-stack div {
-    position: relative;
+
+/* The arrows light up with those on the graph: the input goes in, the output comes out.
+   --at is the moment of the beat in which the box is reached (js/main.js starts them together) */
+.func-arrow {
+    --at: 0ms;
+}
+body.animations-enabled .func-arrow {
+    animation: step var(--beat) linear var(--at) infinite backwards;
+}
+body.animations-enabled .func-main-content + .func-arrow {
+    animation-delay: calc(var(--at) + 700ms);
+}
+#box-h .func-arrow, [data-on="gf"] #box-g .func-arrow, [data-on="fg"] #box-f .func-arrow {
+    --at: 1150ms;
+}
+#box-h.is-composed .func-arrow {
+    --at: 0ms;
+}
+body.animations-enabled #box-h.is-composed .func-main-content + .func-arrow {
+    animation-delay: 1850ms;
+}
+body.animations-enabled .off .func-arrow {
+    animation: none;
+}
+@keyframes step {
+    0%, 20%, 100% { opacity: 0.55; transform: none; animation-timing-function: ease-in-out; }
+    8% { opacity: 1; transform: translateX(5px); animation-timing-function: ease-in-out; }
 }
 
-/* The numbers go into the function and come out of it */
-body.animations-enabled :is(.func-live-val, .func-live-val-stack div)::after {
-    content: attr(data-val);
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    animation: 2.6s var(--ease) infinite;
-}
-body.animations-enabled .left::after,
-body.animations-enabled .left div::after {
-    animation-name: flow-in;
-}
-body.animations-enabled .right::after,
-body.animations-enabled .right div::after {
-    animation-name: flow-out;
-}
-body.animations-enabled .func-live-val-stack::after {
-    content: none;
-}
-@keyframes flow-in {
-    0% { transform: none; opacity: 0.7; }
-    40%, 100% { transform: translateX(26px); opacity: 0; }
-}
-@keyframes flow-out {
-    0%, 40% { transform: translateX(-28px); opacity: 0; }
-    55% { transform: translateX(-24px); opacity: 0.7; }
-    80%, 100% { transform: none; opacity: 0; }
-}
-
-/* ---- Buttons: a thin icon and a word ---- */
+/* ---- Buttons: a thin icon ---- */
 
 .icon-btn {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 3px;
-    min-width: 46px;
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 44px;
     height: 44px;
-    padding: 0 4px;
+    padding: 0;
     border: 0;
     border-radius: var(--radius);
     background: none;
     color: var(--color-text-muted);
     cursor: pointer;
-    transition: color var(--fast), background-color var(--fast), box-shadow var(--fast);
+    transition: color var(--fast), background-color var(--fast), box-shadow var(--fast), opacity var(--fast), scale var(--slow) var(--ease);
 }
-.icon-btn small {
-    font-size: 9.5px;
-    line-height: 1;
+.icon-btn:active, .joint:active, .segmented-btn:active .icon {
+    scale: 0.9;
 }
-.icon-btn:hover {
-    color: var(--color-text-main);
-    background: var(--color-hover);
+@media (hover: hover) {
+    .icon-btn:hover {
+        color: var(--color-text-main);
+        background: var(--color-hover);
+    }
 }
 .icon-btn.active {
     --tint: var(--func-color, var(--color-accent));
     color: color-mix(in srgb, var(--tint) 72%, var(--color-text-main));
-    background: linear-gradient(90deg, color-mix(in srgb, var(--tint) 24%, transparent), color-mix(in srgb, var(--tint) 8%, transparent));
+    background-color: color-mix(in srgb, var(--tint) 17%, transparent);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 42%, transparent);
 }
 .icon-btn:disabled {
@@ -344,15 +383,13 @@ body.animations-enabled .func-live-val-stack::after {
     gap: 2px;
 }
 .func-controls .icon-btn {
-    min-width: 46px;
+    width: 40px;
     height: 40px;
-    padding: 0 2px;
-}
-.func-controls .icon {
-    font-size: 19px;
 }
 
+
 .options-container {
+    position: relative;
     display: flex;
     flex: none;
     gap: 2px;
@@ -360,10 +397,10 @@ body.animations-enabled .func-live-val-stack::after {
     border-radius: var(--radius-dock);
     box-shadow: inset 0 0 0 1px var(--color-border);
 }
-.options-container .icon-btn {
-    border-radius: 7px;
+.options-container > .icon-btn {
+    border-radius: 10px;
 }
-.options-container .icon {
+.options-container > .icon-btn .icon {
     font-size: 24px;
 }
 .divider {
@@ -406,12 +443,12 @@ body.animations-enabled .func-live-val-stack::after {
     stroke-dasharray: 1;
     stroke-dashoffset: 1;
     visibility: hidden;
-    transition: stroke-dashoffset 520ms var(--ease), visibility 0s 520ms;
+    transition: stroke-dashoffset var(--slow) var(--ease), visibility 0s var(--slow);
 }
 .wires .light {
     stroke: var(--color-text-main);
     stroke-width: 2.5;
-    stroke-dasharray: 0.09 1;
+    stroke-dasharray: 0.09 2.2;
     visibility: hidden;
 }
 .wires .tip {
@@ -428,16 +465,16 @@ body.animations-enabled .func-live-val-stack::after {
     }
     .tip {
         opacity: 1;
-        transition-delay: 380ms;
+        transition-delay: 300ms;
     }
 }
 body.animations-enabled :is([data-on="gf"] #wire-chain, [data-on="fg"] #wire-chain, [data-on="h"] #wire-f, [data-on="h"] #wire-g) .light {
     visibility: visible;
-    animation: run 2.6s 600ms linear infinite backwards;
+    animation: run var(--beat) 850ms linear infinite backwards;
 }
 @keyframes run {
-    from { stroke-dashoffset: 0.1; }
-    45%, to { stroke-dashoffset: -1; }
+    from { stroke-dashoffset: 0.12; }
+    18%, to { stroke-dashoffset: -1.05; }
 }
 [data-on="gf"] :is(#wire-f, #wire-g), [data-on="fg"] :is(#wire-f, #wire-g) {
     visibility: hidden;
@@ -498,6 +535,7 @@ body.animations-enabled :is([data-on="gf"] #wire-chain, [data-on="fg"] #wire-cha
 }
 .is-composed .composed {
     display: flex;
+    animation: rise var(--slow) var(--ease);
 }
 @media (min-width: 801px) and (min-height: 501px) {
     .composed {
@@ -522,9 +560,11 @@ body.animations-enabled :is([data-on="gf"] #wire-chain, [data-on="fg"] #wire-cha
     display: flex;
     gap: 6px;
     padding: 8px;
+    --from: calc(100% - 20px) 100%;
     background: var(--color-bg-panel);
-    border: 1px solid var(--color-border-strong);
-    border-radius: var(--radius);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-dock);
+    box-shadow: var(--shadow);
     z-index: 100;
 }
 .palette-color {
@@ -532,98 +572,121 @@ body.animations-enabled :is([data-on="gf"] #wire-chain, [data-on="fg"] #wire-cha
     height: 24px;
     border-radius: 50%;
     cursor: pointer;
+    transition: box-shadow var(--fast);
 }
 .palette-color:hover {
     box-shadow: 0 0 0 2px var(--color-bg-panel), 0 0 0 3px var(--color-text-muted);
 }
 
-/* ---- Menu: it unrolls upwards ---- */
+/* ---- Menu: it opens from its button ---- */
 
 .floating-menu {
+    --from: calc(100% - 26px) 100%;
     position: absolute;
-    right: 20px;
-    bottom: 100px;
-    width: 300px;
-    max-height: calc(100dvh - 120px);
-    overflow-y: auto;
-    padding: 14px;
-    background: var(--color-bg-panel);
-    border: 1px solid var(--color-border-strong);
-    border-radius: var(--radius-dock);
-    z-index: 200;
-    clip-path: inset(0 round var(--radius-dock));
-    transition: clip-path var(--slow) var(--ease), visibility 0s;
-}
-.floating-menu.hidden {
-    display: block !important;
-    visibility: hidden;
-    clip-path: inset(100% 0 0 0 round var(--radius-dock));
-    transition-duration: 200ms, 0s;
-    transition-delay: 0s, 200ms;
-}
-.menu-row {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 4px;
-    margin-bottom: 16px;
-}
-.control-group {
+    right: 0;
+    bottom: calc(100% + 10px);
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    margin-bottom: 18px;
+    width: 272px;
+    max-height: var(--room, 80dvh);
+    background: var(--color-bg-panel);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-dock);
+    box-shadow: var(--shadow);
+    z-index: 200;
 }
-.control-group.compact {
-    margin-bottom: 6px;
+.menu-scroll {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+    padding: 12px 12px 14px;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
 }
-.control-label {
+.menu-row, .menu-end {
+    display: flex;
+    gap: 4px;
+}
+.menu-row > *, .menu-end > * {
+    flex: 1;
+}
+.menu-end {
+    padding: 4px 12px;
+    border-top: 1px solid var(--color-border);
+}
+.menu-line {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 32px;
+    padding: 0 4px;
     color: var(--color-text-muted);
-    font-size: 0.78rem;
+    transition: opacity var(--slow) var(--ease);
 }
-.control-label .icon-btn {
-    min-width: 0;
-    height: auto;
+#btn-reset-cart-size {
+    width: 30px;
+    height: 30px;
+    margin-right: -4px;
 }
-#cartesian-size-group, #composition-options {
-    transition: opacity var(--slow);
+#btn-reset-cart-size .icon {
+    font-size: 17px;
 }
-#cartesian-size-group.disabled, #composition-options.disabled {
-    opacity: 0.4;
+#btn-reset-cart-size.gone {
+    width: 0;
+    margin-left: -8px;
+    opacity: 0;
+    pointer-events: none;
+}
+#btn-reset-cart-size {
+    transition: width var(--slow) var(--ease), margin var(--slow) var(--ease), opacity var(--slow) var(--ease), color var(--fast);
+}
+.segmented-control, .menu-line {
+    transition: opacity var(--slow) var(--ease);
+}
+.disabled {
+    opacity: 0.35;
     pointer-events: none;
 }
 
 .segmented-control {
+    position: relative;
     display: flex;
-    gap: 2px;
+    flex: none;
     padding: 3px;
     border-radius: var(--radius);
     box-shadow: inset 0 0 0 1px var(--color-border);
 }
+.segmented-control::before {
+    content: '';
+    position: absolute;
+    inset: 3px auto 3px 3px;
+    width: calc((100% - 6px) / 3);
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--color-accent) 17%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 42%, transparent);
+    transform: translateX(calc(var(--at, 0) * 100%));
+    transition: transform var(--slow) var(--ease);
+}
 .segmented-btn {
+    position: relative;
     display: flex;
     flex: 1;
     justify-content: center;
-    padding: 6px 0;
+    padding: 7px 0;
     border: 0;
-    border-radius: 3px;
+    border-radius: 6px;
     background: none;
     color: var(--color-text-muted);
     cursor: pointer;
-    transition: color var(--fast), background-color var(--fast), box-shadow var(--fast);
+    transition: color var(--fast);
 }
-.segmented-btn.active {
+.segmented-btn .icon {
+    font-size: 24px;
+    transition: scale var(--slow) var(--ease);
+}
+.segmented-btn:hover, .segmented-btn.active {
     color: var(--color-text-main);
-    background: linear-gradient(90deg, color-mix(in srgb, var(--color-accent) 24%, transparent), color-mix(in srgb, var(--color-accent) 8%, transparent));
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 42%, transparent);
-}
-.segmented-btn:hover {
-    color: var(--color-text-main);
-    background: var(--color-hover);
-}
-.svg-icon {
-    width: 22px;
-    height: 22px;
-    stroke-width: 1.3;
 }
 
 input[type="range"] {
@@ -632,7 +695,10 @@ input[type="range"] {
     width: 100%;
     height: 24px;
     margin: 0;
-    background: linear-gradient(var(--color-border-strong), var(--color-border-strong)) center / 100% 1px no-repeat;
+    min-width: 0;
+    background:
+        linear-gradient(var(--color-accent), var(--color-accent)) 0 / calc(7px + (100% - 14px) * var(--part, 0.5)) 2px no-repeat,
+        linear-gradient(var(--color-border-strong), var(--color-border-strong)) center / 100% 1px no-repeat;
     cursor: pointer;
 }
 input[type="range"]::-webkit-slider-thumb {
@@ -671,7 +737,7 @@ input[type="range"]::-moz-range-thumb {
     inset: 0;
     border-radius: 9px;
     box-shadow: inset 0 0 0 1px var(--color-border-strong);
-    transition: background-color var(--fast);
+    transition: background-color var(--slow) var(--ease);
 }
 .slider::before {
     content: '';
@@ -692,264 +758,295 @@ input:checked + .slider::before {
     transform: translateX(16px);
 }
 
-.secondary-btn {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    min-height: 40px;
-    padding: 0 10px;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius);
-    background: none;
-    color: var(--color-text-muted);
-    font-size: 0.8rem;
-    cursor: pointer;
-    transition: color var(--fast), border-color var(--fast);
-}
-.secondary-btn:hover, .secondary-btn.active {
-    border-color: var(--color-accent);
-    color: var(--color-text-main);
-}
-.menu-end {
-    display: flex;
-    gap: 8px;
-}
-.menu-end > * {
-    flex: 1;
-}
-.menu-end > #show-help-btn {
-    flex: 0 0 40px;
-    padding: 0;
-}
 #clear-storage-btn {
-    color: var(--color-danger);
+    --tint: var(--color-danger);
 }
 #clear-storage-btn:hover {
-    border-color: var(--color-danger);
+    color: var(--color-danger);
 }
 
-hr, .adv-divider {
+hr {
     width: 100%;
-    margin: 10px 0;
+    margin: 6px 0;
     border: 0;
     border-top: 1px solid var(--color-border);
 }
 
-/* ---- Tune ---- */
+/* ---- Exact values ---- */
 
-.adv-section-title, .adv-js-toggle-label, .adv-options-container span {
-    font-size: 11px;
-    color: var(--color-text-muted);
-}
-.adv-grid-limits, .adv-grid-trace, .adv-grid-opacity, .adv-grid-sampling-exact {
-    display: grid;
-    align-items: center;
-    gap: 6px;
-}
-.adv-grid-limits { grid-template-columns: auto 1fr 1fr; }
-.adv-grid-trace, .adv-grid-opacity { grid-template-columns: 40px 1fr; }
-.adv-grid-sampling-exact { grid-template-columns: 1fr 1fr; }
-.adv-input-row, .adv-js-toggle-row, .adv-js-toggle-label {
+.tune-row {
     display: flex;
-    flex-direction: row;
     align-items: center;
-    gap: 6px;
+    gap: 12px;
+    min-height: 34px;
+    padding: 0 4px;
     color: var(--color-text-muted);
+    font-size: 13px;
 }
-.adv-js-toggle-row {
+label.tune-row {
     justify-content: space-between;
+    cursor: pointer;
+}
+.tune-row > :is(b, .icon) {
+    flex: none;
+    width: 28px;
+    text-align: center;
+}
+.tune-row > span:not(.switch), .interval {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    min-width: 0;
+}
+.interval {
+    gap: 4px;
+}
+.interval i {
+    font-style: normal;
+    opacity: 0.7;
 }
 .math-input.compact-input {
-    width: 100% !important;
+    width: 100%;
     min-width: 0;
     height: 26px;
-    font-size: 12px;
+    font-size: 13px;
+    text-align: center;
     border-bottom-color: var(--color-border);
 }
 
-/* ---- Hints ---- */
+/* ---- First hint ---- */
 
 .hint-overlay {
     position: absolute;
     bottom: 16px;
     left: 50%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: max-content;
     max-width: calc(100% - 24px);
-    padding: 8px 10px 8px 16px;
-    transform: translateX(-50%);
+    padding: 4px 4px 4px 14px;
+    translate: -50% 0;
     background: var(--color-glass);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-dock);
     color: var(--color-text-muted);
     font-size: 0.78rem;
     z-index: 50;
-    transition: opacity var(--slow), visibility 0s;
+    transition: opacity var(--slow) var(--ease), transform var(--slow) var(--ease), visibility 0s;
 }
 .hint-overlay.gone {
     opacity: 0;
+    transform: translateY(10px);
     visibility: hidden;
-    transition-delay: 0s, var(--slow);
+    transition-delay: 0s, 0s, var(--slow);
 }
-.hint-desktop {
-    white-space: nowrap;
+.hint-overlay .icon-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+}
+.hint-overlay .icon-btn + .icon-btn {
+    margin-left: -8px;
 }
 .hint-mobile {
     display: none;
 }
-.hint-content, .hint-controls {
-    display: flex;
-    align-items: center;
+@media (hover: none) {
+    .hint-desktop {
+        display: none;
+    }
+    .hint-mobile {
+        display: inline;
+    }
 }
-.hint-content {
-    justify-content: space-between;
-    gap: 24px;
-}
-.hint-controls {
-    gap: 4px;
-}
-.hint-divider {
-    width: 1px;
-    height: 16px;
-    background: var(--color-border-strong);
-}
-.icon-btn-small, .github-link {
-    display: flex;
-    padding: 6px;
-    border: 0;
-    border-radius: var(--radius);
-    background: none;
-    color: var(--color-text-muted);
-    cursor: pointer;
-    transition: color var(--fast);
-}
-.icon-btn-small:hover, .github-link:hover {
-    color: var(--color-text-main);
-}
-#show-more-hints-btn .icon {
-    transition: transform var(--slow) var(--ease);
-}
-#show-more-hints-btn.expanded .icon {
-    transform: rotate(-90deg);
-}
-.detailed-hints {
-    display: grid;
-    grid-template-rows: 1fr;
-    transition: grid-template-rows var(--slow) var(--ease);
-}
-.detailed-hints.hidden {
-    display: grid !important;
-    grid-template-rows: 0fr;
-}
-.detailed-hints-inner {
-    overflow: hidden;
-    line-height: 1.5;
-}
-.detailed-hints ul {
-    margin: 0;
-    padding: 0 0 4px;
-    list-style: none;
-}
-.detailed-hints strong {
-    color: var(--color-text-main);
-}
-.detailed-hints .icon {
-    font-size: 15px;
-    vertical-align: -3px;
+kbd {
+    padding: 1px 5px;
+    border-radius: 4px;
+    box-shadow: inset 0 0 0 1px var(--color-border-strong);
+    font: inherit;
+    font-size: 0.92em;
 }
 
-/* ---- JavaScript editor ---- */
+/* ---- Words of a button, when the mouse rests on it ---- */
+
+.tip {
+    position: fixed;
+    top: 0;
+    left: 0;
+    padding: 6px 10px;
+    background: var(--color-text-main);
+    border-radius: var(--radius);
+    color: var(--color-bg);
+    font-size: 11.5px;
+    white-space: nowrap;
+    pointer-events: none;
+    z-index: 400;
+    transition-duration: var(--fast), var(--fast), 0s;
+}
+
+/* ---- Above everything: information, JavaScript ---- */
 
 .modal {
     position: fixed;
     inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
     padding: 16px;
     background: rgba(8, 6, 16, 0.55);
     z-index: 300;
-    transition: opacity var(--fast), visibility 0s;
+    transition: opacity var(--slow) var(--ease), visibility 0s;
 }
-.modal.hidden {
-    display: flex !important;
+.modal.gone {
     opacity: 0;
     visibility: hidden;
+    transition-duration: var(--fast), 0s;
     transition-delay: 0s, var(--fast);
 }
 .modal-content {
-    width: 380px;
+    width: 400px;
     max-width: 100%;
+    max-height: calc(100dvh - 32px);
     padding: 16px;
+    overflow: auto;
     background: var(--color-bg-panel);
-    border: 1px solid var(--color-border-strong);
+    border: 1px solid var(--color-border);
     border-radius: var(--radius-dock);
-    clip-path: inset(0 round var(--radius-dock));
-    transition: clip-path var(--slow) var(--ease);
-}
-.modal.hidden .modal-content {
-    clip-path: inset(0 0 100% 0 round var(--radius-dock));
+    box-shadow: var(--shadow);
 }
 .modal-header {
     display: flex;
-    justify-content: space-between;
     align-items: center;
+    gap: 4px;
 }
-.js-modal-title {
+.modal-header p {
+    flex: 1;
     margin: 0;
-    font-size: 0.9rem;
 }
-.close-btn {
-    padding: 6px;
-    border: 0;
-    background: none;
-    color: var(--color-text-muted);
-    cursor: pointer;
-}
-.js-modal-hint {
-    margin: 8px 0;
-    color: var(--color-text-muted);
-    font-size: 0.75rem;
+.modal-header .icon-btn {
+    width: 38px;
+    height: 38px;
 }
 .js-modal-textarea {
     display: block;
     width: 100%;
-    height: 130px;
-    margin-bottom: 10px;
-    padding: 10px;
+    height: 150px;
+    margin-top: 12px;
+    padding: 12px;
     background: var(--color-bg);
     color: var(--color-text-main);
-    border: 1px solid var(--color-border-strong);
+    border: 1px solid var(--color-border);
     border-radius: var(--radius);
     font-size: 16px;
+    line-height: 1.5;
     resize: vertical;
+    transition: border-color var(--fast);
 }
-.btn-with-icon {
-    display: inline-flex;
+.js-modal-textarea:focus {
+    outline: none;
+    border-color: var(--color-accent);
+}
+
+.info-content {
+    width: 470px;
+    font-size: 0.8rem;
+    line-height: 1.5;
+}
+.info-content .modal-header {
+    align-items: flex-start;
+    gap: 14px;
+}
+.info-content .modal-header .icon-btn {
+    margin: -6px -6px 0 0;
+}
+.info-content b.in { color: var(--color-f); }
+.info-content b.out { color: var(--color-g); }
+.info-picture {
+    flex: none;
+    width: 120px;
+    fill: none;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+}
+.info-picture .axis { stroke: var(--color-border-strong); }
+.info-picture .arrow { stroke: var(--color-accent); }
+.info-picture .head { fill: var(--color-accent); }
+.info-picture .in { fill: var(--color-f); }
+.info-picture .out { fill: var(--color-g); }
+.info-content ul {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px 16px;
+    margin: 16px 0 10px;
+    padding: 12px 0;
+    border-block: 1px solid var(--color-border);
+    color: var(--color-text-muted);
+    list-style: none;
+}
+.info-content li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 34px;
+}
+.info-content li .icon {
+    color: var(--color-text-main);
+}
+.info-links {
+    display: flex;
+    justify-content: center;
+    gap: 4px;
+    margin-bottom: -6px;
+}
+.icon.github {
+    font-size: 18px;
 }
 
 /* ---- Cartesian graphs ---- */
 
 .cartesian-container {
+    --gap: 16px;
+    --small: 1;
     position: absolute;
     top: 16px;
     left: 0;
     display: flex;
     justify-content: center;
-    gap: 16px;
+    gap: var(--gap);
     width: 100%;
     z-index: 40;
     pointer-events: none;
+    transition: opacity var(--slow) var(--ease), transform var(--slow) var(--ease), visibility 0s;
+}
+.cartesian-container.gone {
+    opacity: 0;
+    transform: translateY(-10px);
+    visibility: hidden;
+    transition-delay: 0s, 0s, var(--slow);
 }
 .cartesian-box {
     position: relative;
-    width: var(--cart-w, 220px);
-    height: var(--cart-h, 220px);
+    flex: none;
+    width: calc(var(--cart-w, 220px) * var(--small));
+    height: calc(var(--cart-h, 220px) * var(--small));
     background: var(--color-bg);
     border: 1px solid var(--color-border-strong);
     border-radius: var(--radius);
     overflow: hidden;
     pointer-events: auto;
-    animation: unroll var(--slow) var(--ease);
+    outline: 1px solid transparent;
+    transition: outline-color var(--fast), opacity var(--slow) var(--ease), margin var(--slow) var(--ease), visibility 0s;
+}
+/* The second graph leaves and the first one goes to the middle */
+.cartesian-box.gone, .cartesian-container.gone .cartesian-box {
+    pointer-events: none;
+}
+.cartesian-box.gone {
+    margin-right: calc(-1 * (var(--cart-w, 220px) * var(--small) + var(--gap)));
+    opacity: 0;
+    visibility: hidden;
+    transition-delay: 0s, 0s, 0s, var(--slow);
 }
 body.drag-pan-active .cartesian-box {
     outline: 1px solid color-mix(in srgb, var(--color-green) 50%, transparent);
@@ -962,37 +1059,30 @@ body.drag-pan-active .cartesian-box.resize-hover, .cartesian-box.resize-hover {
 }
 @media (max-width: 768px), (max-height: 560px) {
     .cartesian-container {
+        --gap: 10px;
+        --small: 0.65;
         top: 10px;
-        gap: 10px;
-    }
-    .cartesian-box {
-        width: calc(var(--cart-w, 220px) * 0.65);
-        height: calc(var(--cart-h, 220px) * 0.65);
     }
 }
 
-/* ---- Loading: one after the other, from the left ---- */
+/* ---- Loading: one after the other ---- */
 
-@keyframes unroll {
-    from { clip-path: inset(0 100% 0 0); }
-    to { clip-path: inset(0); }
-}
 @keyframes appear {
     from { opacity: 0; }
 }
 .waiting :is(.function-box, .wires, .joint, .options-container, .hint-overlay, .cartesian-box) {
     visibility: hidden;
 }
-.entering :is(.function-box, .options-container) {
-    animation: unroll 620ms var(--ease) backwards;
+.entering :is(.function-box, .options-container, .hint-overlay, .cartesian-box) {
+    animation: rise 600ms var(--ease) backwards;
 }
 .entering #box-f { animation-delay: 500ms; }
-.entering #box-g { animation-delay: 640ms; }
-.entering #box-h { animation-delay: 780ms; }
-.entering :is(.wires, .joint) { animation: appear 400ms 1300ms backwards; }
-.entering .options-container { animation-delay: 920ms; }
-.entering .cartesian-box { animation: unroll 620ms var(--ease) 700ms backwards; }
-.entering .hint-overlay { animation: appear 500ms 1400ms backwards; }
+.entering #box-g { animation-delay: 580ms; }
+.entering #box-h { animation-delay: 660ms; }
+.entering .options-container { animation-delay: 740ms; }
+.entering .cartesian-box { animation-delay: 600ms; }
+.entering :is(.wires, .joint) { animation: appear 420ms 1100ms backwards; }
+.entering .hint-overlay { animation-delay: 1200ms; }
 
 /* ---- When a formula is long the buttons slide in from the right ---- */
 
@@ -1054,11 +1144,7 @@ body.drag-pan-active .cartesian-box.resize-hover, .cartesian-box.resize-hover {
         flex: 1;
     }
     .options-container {
-        align-self: center;
-    }
-    .floating-menu {
-        right: calc(50% - 150px);
-        bottom: 82px;
+        align-self: flex-end;
     }
 }
 
@@ -1073,17 +1159,23 @@ body.drag-pan-active .cartesian-box.resize-hover, .cartesian-box.resize-hover {
     .bottom-panel {
         padding-inline: 12px;
     }
-    .hint-desktop {
+    .hint-overlay {
+        top: 8px;
+        bottom: auto;
+    }
+    .info-picture {
         display: none;
     }
-    .hint-mobile {
-        display: inline;
+    .info-content ul {
+        gap: 2px 8px;
     }
-    .hint-overlay {
-        width: calc(100% - 24px);
+    .info-content li {
+        gap: 8px;
     }
-    .hint-content {
-        gap: 10px;
+    .floating-menu {
+        --from: calc(100% - 34px) 100%;
+        right: 0;
+        width: min(300px, 100%);
     }
     .base-functions .func-live-val, .base-functions .func-arrow, .func-live-val-stack.left, .left + .func-arrow {
         display: none;
@@ -1092,8 +1184,9 @@ body.drag-pan-active .cartesian-box.resize-hover, .cartesian-box.resize-hover {
         align-self: stretch;
         justify-content: space-between;
     }
-    .options-container .icon-btn {
+    .options-container > .icon-btn {
         flex: 1;
+        height: 48px;
     }
 }
 
@@ -1114,7 +1207,8 @@ body.drag-pan-active .cartesian-box.resize-hover, .cartesian-box.resize-hover {
         padding-block: 2px;
     }
     .func-controls .icon-btn {
-        height: 38px;
+        width: 36px;
+        height: 36px;
     }
     .func-live-val, .func-live-val-stack, .func-arrow {
         display: none;
@@ -1130,9 +1224,24 @@ body.drag-pan-active .cartesian-box.resize-hover, .cartesian-box.resize-hover {
         display: none;
     }
     .floating-menu {
-        right: calc(78px + env(safe-area-inset-right));
-        bottom: 6px;
-        max-height: calc(100dvh - 12px);
+        --from: 100% calc(100% - 26px);
+        right: calc(100% + 10px);
+        bottom: 0;
+    }
+    .hint-overlay {
+        top: 50%;
+        bottom: auto;
+        left: 12px;
+        translate: 0 -50%;
+    }
+    /* The graphs go beside the axes, not above them */
+    .cartesian-container {
+        --small: 0.6;
+        left: 10px;
+        width: auto;
+    }
+    .graphs-on .stage {
+        left: calc(var(--graphs-w, 0px) * 0.6 + 20px);
     }
 }
 
@@ -1141,5 +1250,8 @@ body.drag-pan-active .cartesian-box.resize-hover, .cartesian-box.resize-hover {
         animation: none !important;
         transition-duration: 0s !important;
         transition-delay: 0s !important;
+    }
+    ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) {
+        animation: none !important;
     }
 }

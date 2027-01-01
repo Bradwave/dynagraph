@@ -1,9 +1,9 @@
 // Offline: everything the app needs is kept on the first visit.
 // Change the number when a file changes.
-const CACHE = 'dynagraph-v2';
+const CACHE = 'dynagraph-v3';
 const MATH = 'https://cdnjs.cloudflare.com/ajax/libs/mathjs/11.8.0/math.min.js';
 const FILES = [
-    './', 'index.html', 'css/style.css', 'js/motion.js', 'js/wires.js', 'js/main.js', 'manifest.json', 'svg/favicon.svg',
+    './', 'index.html', 'css/style.css', 'js/motion.js', 'js/wires.js', 'js/graphs.js', 'js/main.js', 'manifest.json', 'svg/favicon.svg',
     'fonts/SpaceMono-Regular.woff2', 'fonts/SpaceMono-Bold.woff2', 'img/icons/icon-192.png', 'img/icons/icon-512.png', MATH
 ];
 

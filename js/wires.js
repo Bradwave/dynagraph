@@ -73,7 +73,7 @@ const Wires = (() => {
         $('box-g').style.order = first === 'g' ? -1 : '';
         boxes.forEach((box, i) => {
             const by = before[i] - box.offsetTop;
-            if (by && !Motion.still()) box.animate({ translate: [`0 ${by}px`, '0 0'] }, { duration: 440, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
+            if (by && !Motion.still()) box.animate({ translate: [`0 ${by}px`, '0 0'] }, { duration: 420, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
         });
         draw();
     }
@@ -82,7 +82,6 @@ const Wires = (() => {
         const mode = State.options.compose, chained = mode === 'gf' || mode === 'fg', [first, second] = order();
         const name = k => State.functions[k].name || k;
         const say = (id, text, on) => {
-            $(id).title = text;
             $(id).setAttribute('aria-label', text);
             if (on !== undefined) {
                 $(id).setAttribute('aria-pressed', on);
@@ -96,7 +95,7 @@ const Wires = (() => {
         $('swap-chain').inert = !chained;
         $('join-h').classList.toggle('away', chained);
         $('join-h').inert = chained;
-        $('wires').dataset.on = mode;
+        $('wires').parentElement.dataset.on = mode; // the style follows it
         draw();
     }
 

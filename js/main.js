@@ -121,6 +121,20 @@ function setCompose(mode) {
     wake();
 }
 
+const wide = window.matchMedia('(max-height: 500px) and (min-width: 560px)'); // a phone on its side
+
+// A button that is on or off, and the words that go with it
+function press(id, on, label) {
+    const button = document.getElementById(id);
+    button.classList.toggle('active', on);
+    button.setAttribute('aria-pressed', on);
+    if (label) button.setAttribute('aria-label', label);
+}
+
+function show(element, on) {
+    element.classList.toggle('gone', !on);
+}
+
 // g(f(x)) written out, when both are formulas
 function composedFormula() {
     const inner = State.functions[innerKey()];
@@ -129,7 +143,7 @@ function composedFormula() {
     try {
         const inside = math.parse(inner.expr);
         const wrapped = inside.isSymbolNode || inside.isConstantNode ? inside : new math.ParenthesisNode(inside);
-        return math.parse(outer.expr).transform(node => node.isSymbolNode && node.name === 'x' ? wrapped : node).toString();
+        return math.parse(outer.expr).transform(node => node.isSymbolNode && node.name === 'x' ? wrapped : node).toString().replace(/ \^ /g, '^');
     } catch (e) {
         return '';
     }
@@ -274,10 +288,9 @@ function updateUIFromState() {
         }
 
         if (k !== 'h') {
-            const traceBtn = document.getElementById(`trace-${k}`);
-            if (traceBtn) traceBtn.classList.toggle('active', State.functions[k].trace);
-            const sampBtn = document.getElementById(`samp-${k}`);
-            if (sampBtn) sampBtn.classList.toggle('active', State.functions[k].sampling);
+            press(`trace-${k}`, State.functions[k].trace);
+            press(`samp-${k}`, State.functions[k].sampling);
+            document.documentElement.style.setProperty(`--color-${k}`, State.functions[k].color);
         }
     });
 
@@ -294,78 +307,60 @@ function updateUIFromState() {
     document.getElementById('btn-sync').disabled = Boolean(inner);
     Wires.update();
 
-    const cartBoxH = document.getElementById('cartesian-box-h');
-    if (cartBoxH.classList.contains('hidden') === hasThirdAxis()) {
-        cartBoxH.classList.toggle('hidden', !hasThirdAxis());
-        resizeCanvas();
-    }
-
-    const syncBtn = document.getElementById('btn-sync');
-    if (syncBtn) {
-        syncBtn.classList.toggle('active', State.linkInputs);
-        setIcon(syncBtn.querySelector('.icon'), State.linkInputs ? 'link' : 'unlink');
-        syncBtn.title = State.linkInputs ? 'The two inputs move together' : 'Each input moves on its own';
-        syncBtn.setAttribute('aria-label', syncBtn.title);
-        for (const k of ['f', 'g']) syncBtn.style.setProperty(`--color-${k}`, State.functions[k].color);
-    }
-
-    const dragPanBtn = document.getElementById('btn-drag-pan');
-    if (dragPanBtn) {
-        if (State.options.dragPanActive) dragPanBtn.classList.add('active');
-        else dragPanBtn.classList.remove('active');
-    }
+    press('btn-sync', State.linkInputs, State.linkInputs ? 'The two inputs move together' : 'Each input moves on its own');
+    setIcon(document.querySelector('#btn-sync .icon'), State.linkInputs ? 'link' : 'unlink');
+    press('btn-drag-pan', State.options.dragPanActive);
     document.body.classList.toggle('drag-pan-active', State.options.dragPanActive);
+    press('btn-toggle-dark', false, State.options.darkMode ? 'Light' : 'Dark');
+    setIcon(document.querySelector('#btn-toggle-dark .icon'), State.options.darkMode ? 'dark_mode' : 'light_mode');
+    document.querySelector('meta[name="theme-color"]').content = COLORS[State.options.darkMode ? 'dark' : 'light'].bg;
+    press('btn-toggle-anim', State.options.animations);
+    press('btn-toggle-labels', State.options.fullLabels);
 
-    const btnDark = document.getElementById('btn-toggle-dark');
-    if (btnDark) {
-        setIcon(btnDark.querySelector('.icon'), State.options.darkMode ? 'dark_mode' : 'light_mode');
-    }
+    // Graphs
+    press('btn-toggle-cartesian', State.options.cartesianMode);
+    show(document.getElementById('cartesian-container'), State.options.cartesianMode);
+    show(document.getElementById('cartesian-box-h'), hasThirdAxis());
+    document.querySelector('.canvas-wrapper').classList.toggle('graphs-on', State.options.cartesianMode);
+    document.getElementById('cartesian-size-group').classList.toggle('disabled', !State.options.cartesianMode);
 
-    const btnAnim = document.getElementById('btn-toggle-anim');
-    if (btnAnim) btnAnim.classList.toggle('active', State.options.animations);
-
-    const btnCart = document.getElementById('btn-toggle-cartesian');
-    if (btnCart) btnCart.classList.toggle('active', State.options.cartesianMode);
-
-    const btnLabels = document.getElementById('btn-toggle-labels');
-    if (btnLabels) btnLabels.classList.toggle('active', State.options.fullLabels);
-
-    const compOptions = document.getElementById('composition-options');
-    if (compOptions) {
-        compOptions.classList.toggle('disabled', !hasThirdAxis());
-    }
-
-    const compBtns = document.querySelectorAll('#comp-connection-type .segmented-btn');
-    compBtns.forEach(btn => {
-        if (btn.getAttribute('data-val') === State.options.compConnection) {
-            btn.classList.add('active');
-        } else {
-            btn.classList.remove('active');
-        }
+    const ways = document.getElementById('comp-connection-type');
+    ways.classList.toggle('disabled', !hasThirdAxis());
+    [...ways.children].forEach((btn, i) => {
+        const on = btn.dataset.val === State.options.compConnection;
+        btn.classList.toggle('active', on);
+        btn.setAttribute('aria-pressed', on);
+        if (on) ways.style.setProperty('--at', i);
     });
+    document.getElementById('limit-out-name').textContent = inner ? nameOf(inner) : ['f', 'g'].filter(startsAt).map(nameOf).join(' ') || 'f';
+    document.getElementById('limit-comp-name').textContent = nameOf(outerKey() || 'h');
     document.getElementById('sampling-density').value = State.options.samplingDensity;
+    paintSliders();
     wake();
 
     applyCartesianDimensions();
 }
 
 function applyCartesianDimensions() {
-    const boxFg = document.getElementById('cartesian-box-fg');
-    const boxH = document.getElementById('cartesian-box-h');
-    if (boxFg) {
-        boxFg.style.setProperty('--cart-w', State.cartesianDimensions.fg.w + 'px');
-        boxFg.style.setProperty('--cart-h', State.cartesianDimensions.fg.h + 'px');
-    }
-    if (boxH) {
-        boxH.style.setProperty('--cart-w', State.cartesianDimensions.h.w + 'px');
-        boxH.style.setProperty('--cart-h', State.cartesianDimensions.h.h + 'px');
-    }
-
-    const resetCartBtn = document.getElementById('btn-reset-cart-size');
-    if (resetCartBtn) {
-        resetCartBtn.style.display = State.cartesianDimensions.isCustom ? 'inline-flex' : 'none';
-    }
+    const { fg, h, isCustom } = State.cartesianDimensions;
+    Object.entries({ fg, h }).forEach(([k, size]) => {
+        const box = document.getElementById(`cartesian-box-${k}`);
+        box.style.setProperty('--cart-w', `${size.w}px`);
+        box.style.setProperty('--cart-h', `${size.h}px`);
+    });
+    document.querySelector('.canvas-wrapper').style.setProperty('--graphs-w', `${fg.w + (hasThirdAxis() ? h.w + 16 : 0)}px`);
+    show(document.getElementById('btn-reset-cart-size'), isCustom || Math.abs(fg.w - 220) > 1);
+    const slider = document.getElementById('cartesian-size');
+    if (document.activeElement !== slider || Motion.gliding(fg)) slider.value = fg.w;
+    paintSliders();
     resizeCanvas();
+}
+
+// The part of a slider that is filled
+function paintSliders() {
+    document.querySelectorAll('input[type="range"]').forEach(el => {
+        el.style.setProperty('--part', (el.value - el.min) / (el.max - el.min));
+    });
 }
 
 // Initialization
@@ -380,6 +375,7 @@ function init() {
     document.body.classList.toggle('animations-enabled', State.options.animations);
 
     initUI();
+    initTips();
     compileMath();
     updateUIFromState();
     resizeCanvas();
@@ -396,12 +392,53 @@ function init() {
     });
 }
 
+// The words of a button come up when the mouse rests on it, or when the keyboard gets to it
+function initTips() {
+    const tip = document.getElementById('tip');
+    const NAMED = 'button[aria-label], a[aria-label], [data-tip]';
+    let timer = null;
+    let over = null;
+
+    const hide = () => {
+        clearTimeout(timer);
+        over = null;
+        show(tip, false);
+    };
+    const ask = (element, delay) => {
+        if (element === over) return;
+        hide();
+        if (!element) return;
+        over = element;
+        timer = setTimeout(() => {
+            if (!element.isConnected || !element.checkVisibility?.({ visibilityProperty: true })) return;
+            tip.textContent = element.dataset.tip || element.getAttribute('aria-label');
+            const box = element.getBoundingClientRect();
+            const left = Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, box.left + box.width / 2 - tip.offsetWidth / 2));
+            const above = box.top - tip.offsetHeight - 8;
+            tip.style.left = `${left}px`;
+            tip.style.top = `${above > 4 ? above : box.bottom + 8}px`;
+            show(tip, true);
+        }, delay);
+    };
+    document.addEventListener('pointerover', e => { if (e.pointerType === 'mouse') ask(e.target.closest?.(NAMED) || null, 450); });
+    document.addEventListener('focusin', e => { if (e.target.matches(':focus-visible') && e.target.matches(NAMED)) ask(e.target, 0); });
+    ['pointerdown', 'focusout', 'keydown', 'wheel'].forEach(type => document.addEventListener(type, hide, { capture: true, passive: true }));
+    document.documentElement.addEventListener('pointerleave', hide);
+
+    // The lights of the page and those of the canvas follow the same clock
+    document.addEventListener('animationstart', e => {
+        if (e.animationName !== 'step' && e.animationName !== 'run') return;
+        e.target.getAnimations().forEach(a => { if (a.animationName === e.animationName) a.startTime = 0; });
+    });
+}
+
 // Whatever the hand does may change the graph
 function watchForChanges() {
     const always = ['mousedown', 'mouseup', 'touchstart', 'touchmove', 'touchend', 'wheel', 'click', 'dblclick', 'input', 'change', 'keydown', 'keyup'];
     always.forEach(type => window.addEventListener(type, wake, { capture: true, passive: true }));
     window.addEventListener('mousemove', e => {
-        if (State.dragState.active || State.cartDragState.active || e.target.closest?.('.canvas-wrapper')) wake();
+        const { dragState, cartDragState, hoverState } = State;
+        if (dragState.active || cartDragState.active || hoverState.target || hoverState.axisTarget || cartDragState.hover || e.target.closest?.('.canvas-wrapper')) wake();
     }, { capture: true, passive: true });
 }
 
@@ -474,11 +511,11 @@ function resizeCanvas() {
     fitCanvas(pulseCanvas, pulseCtx, stage.w, stage.h);
 
     stage.graphs = 0;
-    document.querySelectorAll('.cartesian-box:not(.hidden)').forEach(box => {
+    document.querySelectorAll('.cartesian-box').forEach(box => {
         const graph = box.querySelector('canvas');
         if (!box.clientWidth) return;
         emptied = fitCanvas(graph, graph.getContext('2d'), box.clientWidth, box.clientHeight) || emptied;
-        stage.graphs = Math.max(stage.graphs, box.offsetTop + box.parentElement.offsetTop + box.offsetHeight);
+        if (!wide.matches && !box.classList.contains('gone')) stage.graphs = Math.max(stage.graphs, box.parentElement.offsetTop + box.offsetHeight);
     });
     if (emptied && introStart !== null) draw(); // now, or it would be empty for a frame
     wake();
@@ -516,6 +553,8 @@ function syncStateToLimitsUI() {
     setVal('sample-end-input', State.options.samplingEndVal !== null ? State.options.samplingEndVal : '');
     setVal('sample-interval-input', State.options.samplingExactInterval !== null ? State.options.samplingExactInterval : '');
 
+    paintSliders();
+
     const advToggle = document.getElementById('toggle-advanced-input');
     if (advToggle && document.activeElement !== advToggle && advToggle.checked !== State.options.advancedInput) {
         advToggle.checked = State.options.advancedInput;
@@ -537,14 +576,11 @@ function initTuneMenu() {
     const advancedTuneOptions = document.getElementById('advanced-tune-options');
 
     if (tuneBtn && advancedTuneOptions) {
-        tuneBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            advancedTuneOptions.classList.toggle('hidden');
-            const isOpen = !advancedTuneOptions.classList.contains('hidden');
-            tuneBtn.classList.toggle('active', isOpen);
-            if (isOpen) {
-                syncStateToLimitsUI();
-            }
+        tuneBtn.addEventListener('click', () => {
+            const open = advancedTuneOptions.classList.contains('gone');
+            show(advancedTuneOptions, open);
+            press('btn-tune-in-settings', open);
+            if (open) syncStateToLimitsUI();
         });
 
         const limitInputs = ['limit-in-min', 'limit-in-max', 'limit-out-min', 'limit-out-max', 'limit-comp-min', 'limit-comp-max'];
@@ -571,19 +607,7 @@ function initTuneMenu() {
         });
 
         const updateDensitySlider = () => {
-            const densitySlider = document.getElementById('sampling-density');
-            if (densitySlider) {
-                const densityLabel = densitySlider.previousElementSibling;
-                if (State.options.samplingExactInterval !== null) {
-                    densitySlider.disabled = true;
-                    densitySlider.style.opacity = '0.5';
-                    if (densityLabel) densityLabel.style.opacity = '0.5';
-                } else {
-                    densitySlider.disabled = false;
-                    densitySlider.style.opacity = '1';
-                    if (densityLabel) densityLabel.style.opacity = '1';
-                }
-            }
+            document.getElementById('density-group').classList.toggle('disabled', State.options.samplingExactInterval !== null);
         };
 
         document.getElementById('sample-start-input').addEventListener('change', (e) => {
@@ -595,7 +619,7 @@ function initTuneMenu() {
             scheduleSave();
         });
         document.getElementById('sample-interval-input').addEventListener('change', (e) => {
-            State.options.samplingExactInterval = e.target.value !== '' ? parseFloat(e.target.value) : null;
+            State.options.samplingExactInterval = parseFloat(e.target.value) > 0 ? parseFloat(e.target.value) : null;
             updateDensitySlider();
             scheduleSave();
         });
@@ -627,8 +651,11 @@ function initTuneMenu() {
                 e.stopPropagation();
                 editingJSKey = key;
                 jsTextarea.value = State.functions[key].jsCode || `return ${State.functions[key].expr};`;
-                document.getElementById('js-editor-title').textContent = `Define ${key}(x) using JS`;
-                jsModal.classList.remove('hidden');
+                const title = document.getElementById('js-editor-title');
+                title.textContent = `${nameOf(key)}(x)`;
+                title.style.color = State.functions[key].color;
+                show(jsModal, true);
+                jsTextarea.focus();
             });
         }
     });
@@ -645,7 +672,7 @@ function initTuneMenu() {
                 compileMath();
                 scheduleSave();
             }
-            jsModal.classList.add('hidden');
+            show(jsModal, false);
             setTimeout(() => { isClearing = false; }, 0);
         });
     }
@@ -659,7 +686,7 @@ function initTuneMenu() {
             compileMath();
             scheduleSave();
         }
-        jsModal.classList.add('hidden');
+        show(jsModal, false);
     });
 
     jsModal.addEventListener('click', (e) => {
@@ -669,44 +696,82 @@ function initTuneMenu() {
     });
 }
 
+// The settings open from their button, the information above everything, the first hint goes away by itself
+function initPanels() {
+    const settings = document.getElementById('settings-menu');
+    const settingsBtn = document.getElementById('btn-settings');
+    const info = document.getElementById('info-modal');
+    const hint = document.getElementById('hint-overlay');
+    const isOpen = panel => !panel.classList.contains('gone');
+
+    const openSettings = on => {
+        if (on) {
+            const place = (wide.matches ? document.querySelector('.options-container').getBoundingClientRect().bottom : settingsBtn.parentElement.getBoundingClientRect().top - 10);
+            settings.style.setProperty('--room', `${place - 10}px`);
+        }
+        show(settings, on);
+        settingsBtn.classList.toggle('active', on);
+        settingsBtn.setAttribute('aria-expanded', on);
+    };
+    const openInfo = on => {
+        show(info, on);
+        if (on) show(hint, false);
+        (on ? document.getElementById('info-close') : document.activeElement)?.[on ? 'focus' : 'blur']({ focusVisible: false });
+    };
+
+    settingsBtn.addEventListener('click', () => openSettings(!isOpen(settings)));
+    document.addEventListener('pointerdown', e => {
+        if (isOpen(settings) && !e.target.closest('#settings-menu, #btn-settings, .modal')) openSettings(false);
+    });
+    window.addEventListener('resize', () => isOpen(settings) && openSettings(true));
+
+    document.getElementById('show-help-btn').addEventListener('click', () => openInfo(true));
+    document.getElementById('hint-more-btn').addEventListener('click', () => openInfo(true));
+    document.getElementById('info-close').addEventListener('click', () => openInfo(false));
+    info.addEventListener('click', e => { if (e.target === info) openInfo(false); });
+    document.getElementById('close-hints-btn').addEventListener('click', () => show(hint, false));
+    if (localStorage.getItem('dynagraph_state')) hint.classList.add('gone'); // only on the first visit
+    else setTimeout(() => show(hint, false), 8000);
+
+    document.addEventListener('keydown', e => {
+        if (e.key !== 'Escape') return;
+        const editor = document.getElementById('js-editor-modal');
+        if (isOpen(editor)) document.getElementById('js-editor-close').click();
+        else if (isOpen(info)) openInfo(false);
+        else openSettings(false);
+    });
+}
+
+// The graphs go back to their first size
+function resetGraphs(...keys) {
+    keys.forEach(k => Motion.glideTo(State.cartesianDimensions[k], { w: 220, h: 220 }));
+    const other = ['fg', 'h'].filter(k => !keys.includes(k));
+    State.cartesianDimensions.isCustom = other.some(k => State.cartesianDimensions[k].w !== 220 || State.cartesianDimensions[k].h !== 220);
+    wake();
+}
+
 // UI Setup
 function initUI() {
     initTuneMenu();
-    // Settings Menu Toggle
-    const settingsBtn = document.getElementById('btn-settings');
-    const settingsMenu = document.getElementById('settings-menu');
 
-    // Fullscreen Toggle
+    document.getElementById('btn-drag-pan').addEventListener('click', () => {
+        State.options.dragPanActive = !State.options.dragPanActive;
+        updateUIFromState();
+    });
+
     const btnFullscreen = document.getElementById('btn-fullscreen');
-    const btnDragPan = document.getElementById('btn-drag-pan');
+    btnFullscreen.hidden = !document.fullscreenEnabled;
+    btnFullscreen.addEventListener('click', () => {
+        if (document.fullscreenElement) document.exitFullscreen();
+        else document.documentElement.requestFullscreen().catch(() => {});
+    });
+    document.addEventListener('fullscreenchange', () => {
+        const full = Boolean(document.fullscreenElement);
+        press('btn-fullscreen', full);
+        setIcon(btnFullscreen.querySelector('.icon'), full ? 'fullscreen_exit' : 'fullscreen');
+    });
 
-    if (btnDragPan) {
-        btnDragPan.addEventListener('click', () => {
-            State.options.dragPanActive = !State.options.dragPanActive;
-            if (State.options.dragPanActive) btnDragPan.classList.add('active');
-            else btnDragPan.classList.remove('active');
-            document.body.classList.toggle('drag-pan-active', State.options.dragPanActive);
-            saveState();
-        });
-    }
-
-    if (btnFullscreen) {
-        btnFullscreen.addEventListener('click', () => {
-            if (!document.fullscreenElement) {
-                document.documentElement.requestFullscreen().catch(err => console.log(err));
-            } else {
-                document.exitFullscreen();
-            }
-        });
-        document.addEventListener('fullscreenchange', () => {
-            const icon = btnFullscreen.querySelector('.icon');
-            if (document.fullscreenElement) {
-                setIcon(icon, 'fullscreen_exit');
-            } else {
-                setIcon(icon, 'fullscreen');
-            }
-        });
-    }
+    initPanels();
 
     // Mobile Expand Toggles
     document.querySelectorAll('.math-input').forEach(input => {
@@ -743,48 +808,28 @@ function initUI() {
         }
     });
 
-    if (settingsBtn) {
-        settingsBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            settingsMenu.classList.toggle('hidden');
-        });
-        document.addEventListener('click', (e) => {
-            if (!settingsMenu.contains(e.target) && !settingsBtn.contains(e.target)) {
-                settingsMenu.classList.add('hidden');
-            }
-        });
-    }
-
-    const btnDark = document.getElementById('btn-toggle-dark');
-    if (btnDark) {
-        btnDark.addEventListener('click', () => {
+    // Everything changes colour at once: the browser fades from one picture to the other
+    document.getElementById('btn-toggle-dark').addEventListener('click', () => {
+        const change = () => {
             State.options.darkMode = !State.options.darkMode;
-            if (State.options.darkMode) document.body.classList.add('dark-mode');
-            else document.body.classList.remove('dark-mode');
-            setIcon(btnDark.querySelector('.icon'), State.options.darkMode ? 'dark_mode' : 'light_mode');
-            scheduleSave();
-        });
-    }
-
-    const btnAnim = document.getElementById('btn-toggle-anim');
-    if (btnAnim) {
-        btnAnim.addEventListener('click', () => {
-            State.options.animations = !State.options.animations;
-            document.body.classList.toggle('animations-enabled', State.options.animations);
-            btnAnim.classList.toggle('active', State.options.animations);
-            scheduleSave();
-        });
-    }
-
-    const btnLabels = document.getElementById('btn-toggle-labels');
-    if (btnLabels) {
-        btnLabels.addEventListener('click', () => {
-            State.options.fullLabels = !State.options.fullLabels;
-            btnLabels.classList.toggle('active', State.options.fullLabels);
+            document.body.classList.toggle('dark-mode', State.options.darkMode);
             updateUIFromState();
-            scheduleSave();
-        });
-    }
+            draw();
+        };
+        if (document.startViewTransition && !Motion.still()) document.startViewTransition(change);
+        else change();
+    });
+
+    document.getElementById('btn-toggle-anim').addEventListener('click', () => {
+        State.options.animations = !State.options.animations;
+        document.body.classList.toggle('animations-enabled', State.options.animations);
+        updateUIFromState();
+    });
+
+    document.getElementById('btn-toggle-labels').addEventListener('click', () => {
+        State.options.fullLabels = !State.options.fullLabels;
+        updateUIFromState();
+    });
 
     // Function inputs
     ['f', 'g', 'h'].forEach(key => {
@@ -820,6 +865,11 @@ function initUI() {
         const palettePopup = document.getElementById(`palette-${key}`);
 
         if (visBtn) {
+            const closePalette = () => {
+                if (palettePopup.classList.contains('gone')) return;
+                show(palettePopup, false);
+                setTimeout(() => { palettePopup.closest('.function-box').style.overflow = ''; }, 200);
+            };
             if (palettePopup) {
                 State.palette.forEach(c => {
                     const dot = document.createElement('div');
@@ -829,18 +879,14 @@ function initUI() {
                         e.stopPropagation();
                         State.functions[key].color = c;
                         updateUIFromState();
-                        palettePopup.classList.add('hidden');
-                        const box = palettePopup.closest('.function-box');
-                        if (box) box.style.overflow = '';
+                        closePalette();
                     });
                     palettePopup.appendChild(dot);
                 });
 
                 document.addEventListener('click', (e) => {
                     if (!palettePopup.contains(e.target) && !visBtn.contains(e.target)) {
-                        palettePopup.classList.add('hidden');
-                        const box = palettePopup.closest('.function-box');
-                        if (box) box.style.overflow = '';
+                        closePalette();
                     }
                 });
             }
@@ -854,9 +900,8 @@ function initUI() {
                 if (palettePopup) {
                     pressTimer = setTimeout(() => {
                         isLongPress = true;
-                        palettePopup.classList.remove('hidden');
-                        const box = palettePopup.closest('.function-box');
-                        if (box) box.style.overflow = 'visible';
+                        palettePopup.closest('.function-box').style.overflow = 'visible';
+                        show(palettePopup, true);
                     }, 400);
                 }
             };
@@ -908,7 +953,8 @@ function initUI() {
         btnSync.addEventListener('click', () => {
             State.linkInputs = !State.linkInputs;
             if (State.linkInputs) {
-                State.inputs.g = State.inputs.f;
+                const together = State.inputs[State.selectedFunction];
+                Motion.glideTo(State.inputs, { f: together, g: together });
                 clearTraces();
             }
             updateUIFromState();
@@ -919,87 +965,36 @@ function initUI() {
     const compBtns = document.querySelectorAll('#comp-connection-type .segmented-btn');
     compBtns.forEach(btn => {
         btn.addEventListener('click', (e) => {
-            const currentBtn = e.currentTarget;
-            State.options.compConnection = currentBtn.getAttribute('data-val');
-            compBtns.forEach(b => b.classList.remove('active'));
-            currentBtn.classList.add('active');
-            scheduleSave();
+            State.options.compConnection = e.currentTarget.dataset.val;
+            updateUIFromState();
         });
     });
 
     const densitySlider = document.getElementById('sampling-density');
-    const densityVal = document.getElementById('density-val');
     if (densitySlider) {
         densitySlider.addEventListener('input', (e) => {
             State.options.samplingDensity = parseFloat(e.target.value);
-            if (densityVal) densityVal.textContent = Math.round(State.options.samplingDensity);
+            paintSliders();
             scheduleSave();
         });
     }
 
-    // Cartesian Mode Toggle
-    const cartToggleBtn = document.getElementById('btn-toggle-cartesian');
+    // Graphs
     const cartContainer = document.getElementById('cartesian-container');
-    if (cartToggleBtn) {
-        if (State.options.cartesianMode && cartContainer) {
-            cartContainer.classList.remove('hidden');
-        }
+    document.getElementById('btn-toggle-cartesian').addEventListener('click', () => {
+        State.options.cartesianMode = !State.options.cartesianMode;
+        show(document.getElementById('hint-overlay'), false);
+        updateUIFromState();
+    });
 
-        cartToggleBtn.addEventListener('click', () => {
-            State.options.cartesianMode = !State.options.cartesianMode;
-            cartToggleBtn.classList.toggle('active', State.options.cartesianMode);
-
-            const sizeGroup = document.getElementById('cartesian-size-group');
-            if (sizeGroup) {
-                if (State.options.cartesianMode) sizeGroup.classList.remove('disabled');
-                else sizeGroup.classList.add('disabled');
-            }
-
-            if (cartContainer) {
-                if (State.options.cartesianMode) {
-                    cartContainer.classList.remove('hidden');
-                    resizeCanvas();
-                } else {
-                    cartContainer.classList.add('hidden');
-                }
-            }
-            scheduleSave();
-        });
-    }
-
-    const sizeGroup = document.getElementById('cartesian-size-group');
-    if (sizeGroup) {
-        if (!State.options.cartesianMode) sizeGroup.classList.add('disabled');
-    }
     const sizeSlider = document.getElementById('cartesian-size');
-    const resetCartBtn = document.getElementById('btn-reset-cart-size');
-    let lastCartesianSliderValue = sizeSlider ? parseInt(sizeSlider.value) : 220;
-
-    if (sizeSlider) {
-        sizeSlider.addEventListener('input', (e) => {
-            const current = parseInt(e.target.value);
-            const ratio = current / lastCartesianSliderValue;
-            State.cartesianDimensions.fg.w *= ratio;
-            State.cartesianDimensions.fg.h *= ratio;
-            State.cartesianDimensions.h.w *= ratio;
-            State.cartesianDimensions.h.h *= ratio;
-            lastCartesianSliderValue = current;
-            applyCartesianDimensions();
-        });
-    }
-
-    if (resetCartBtn) {
-        resetCartBtn.addEventListener('click', () => {
-            State.cartesianDimensions.isCustom = false;
-            State.cartesianDimensions.fg = { w: 220, h: 220 };
-            State.cartesianDimensions.h = { w: 220, h: 220 };
-            if (sizeSlider) {
-                sizeSlider.value = 220;
-                lastCartesianSliderValue = 220;
-            }
-            applyCartesianDimensions();
-        });
-    }
+    sizeSlider.addEventListener('input', () => {
+        const { fg, h } = State.cartesianDimensions;
+        const ratio = sizeSlider.value / fg.w;
+        [fg, h].forEach(size => { size.w *= ratio; size.h *= ratio; });
+        applyCartesianDimensions();
+    });
+    document.getElementById('btn-reset-cart-size').addEventListener('click', () => resetGraphs('fg', 'h'));
 
     if (cartContainer) {
         cartContainer.addEventListener('wheel', (e) => {
@@ -1048,88 +1043,29 @@ function initUI() {
     }
 
     // Reset View
-    const resetView = () => {
+    document.getElementById('btn-reset-nav').addEventListener('click', () => {
         Motion.glideTo(State.view, { offsetIn: 0, offsetOut: 0, offsetComp: 0, offsetY: 0, scaleInput: 40, scaleF: 40, scaleG: 40, scaleH: 40 });
-        Object.assign(State.options, { dist12: 150, dist23: 150, spacingSet: false });
-        State.inputs.f = 1.0;
-        State.inputs.g = 1.0;
+        Motion.glideTo(State.inputs, { f: 1, g: 1 });
+        State.options.spacingSet = false;
         clearTraces();
         updateUIFromState();
-    };
+    });
 
-    const resetViewBtn = document.getElementById('reset-view-btn');
-    if (resetViewBtn) resetViewBtn.addEventListener('click', resetView);
-    const navResetBtn = document.getElementById('btn-reset-nav');
-    if (navResetBtn) navResetBtn.addEventListener('click', resetView);
-
+    // Erase everything: the first click asks, the second one does it
     const clearBtn = document.getElementById('clear-storage-btn');
-    if (clearBtn) {
-        clearBtn.addEventListener('click', () => {
-            localStorage.removeItem('dynagraph_state');
-            location.reload();
-        });
-    }
-
-    // Hint Overlay Logic
-    let hintTimeout = null;
-    function hideHint() {
-        const hintEl = document.getElementById('hint-overlay');
-        if (hintEl) hintEl.classList.add('gone');
-
-        // Collapse detailed hints when hiding
-        const detailed = document.getElementById('detailed-hints');
-        if (detailed && !detailed.classList.contains('hidden')) {
-            detailed.classList.add('hidden');
-            const showMoreBtn = document.getElementById('show-more-hints-btn');
-            if (showMoreBtn) showMoreBtn.classList.remove('expanded');
-        }
-    }
-    function showHint() {
-        const hintEl = document.getElementById('hint-overlay');
-        if (hintEl) hintEl.classList.remove('gone');
-        if (hintTimeout) clearTimeout(hintTimeout);
-
-        const detailed = document.getElementById('detailed-hints');
-        if (detailed && !detailed.classList.contains('hidden')) {
-            // Keep open if detailed is visible
-        } else {
-            hintTimeout = setTimeout(hideHint, 10000);
-        }
-    }
-
-    // Start initial hint timer
-    hintTimeout = setTimeout(hideHint, 5000);
-
-    const showHelpBtn = document.getElementById('show-help-btn');
-    if (showHelpBtn) {
-        showHelpBtn.addEventListener('click', showHint);
-    }
-
-    const showMoreHintsBtn = document.getElementById('show-more-hints-btn');
-    if (showMoreHintsBtn) {
-        showMoreHintsBtn.addEventListener('click', () => {
-            const detailed = document.getElementById('detailed-hints');
-            if (detailed) {
-                if (detailed.classList.contains('hidden')) {
-                    detailed.classList.remove('hidden');
-                    showMoreHintsBtn.classList.add('expanded');
-                    if (hintTimeout) clearTimeout(hintTimeout); // Keep open while reading
-                } else {
-                    detailed.classList.add('hidden');
-                    showMoreHintsBtn.classList.remove('expanded');
-                    hintTimeout = setTimeout(hideHint, 5000); // Re-arm hide timer
-                }
-            }
-        });
-    }
-
-    const closeHintsBtn = document.getElementById('close-hints-btn');
-    if (closeHintsBtn) {
-        closeHintsBtn.addEventListener('click', () => {
-            if (hintTimeout) clearTimeout(hintTimeout);
-            hideHint();
-        });
-    }
+    let asking = null;
+    const ask = on => {
+        clearTimeout(asking);
+        press('clear-storage-btn', on, on ? 'Click again to erase everything' : 'Erase everything');
+        asking = on ? setTimeout(() => ask(false), 3000) : null;
+    };
+    clearBtn.addEventListener('click', () => {
+        if (!asking) return ask(true);
+        clearTimeout(saveTimeout);
+        saveTimeout = -1; // nothing is saved any more
+        localStorage.removeItem('dynagraph_state');
+        location.reload();
+    });
 
     setupCanvasInteractions();
 }
@@ -1162,7 +1098,7 @@ function evalFunc(key, x) {
         } else {
             result = compiled.evaluate({ x: x });
         }
-        if (typeof result === 'number' && !isNaN(result)) {
+        if (typeof result === 'number' && isFinite(result)) { // 1/0 is not a number either
             return result;
         }
         return NaN;
@@ -1186,7 +1122,7 @@ function setupCanvasInteractions() {
         const selected = innerKey() || State.selectedFunction;
         if (targetAxes.includes('in') && startsAt(selected)) {
             const newLogicX = pxToLogicX(x, State.view.scaleInput, State.view.offsetIn);
-            Motion.glideTo(State.inputs, State.linkInputs ? { f: newLogicX, g: newLogicX } : { [selected]: newLogicX }, 440);
+            Motion.glideTo(State.inputs, State.linkInputs ? { f: newLogicX, g: newLogicX } : { [selected]: newLogicX });
             clearTraces();
         }
     });
@@ -1267,7 +1203,7 @@ function getCartesianHoverTarget(e) {
     const THRESHOLD = 10;
 
     document.querySelectorAll('.cartesian-box').forEach(b => {
-        if (b.classList.contains('hidden')) return;
+        if (b.classList.contains('gone')) return;
         const rect = b.getBoundingClientRect();
         if (e.clientX >= rect.left - THRESHOLD && e.clientX <= rect.right + THRESHOLD &&
             e.clientY >= rect.top - THRESHOLD && e.clientY <= rect.bottom + THRESHOLD) {
@@ -1328,7 +1264,7 @@ function getCartesianHoverTarget(e) {
     else if (px > w - RESIZE_MARGIN) resizeTarget = 'edge-right';
 
     if (resizeTarget) {
-        if (isBoth) {
+        if (hasThirdAxis()) { // two graphs: only the outer sides
             if (isFg && !['edge-left', 'edge-bottom', 'corner-bl'].includes(resizeTarget)) resizeTarget = null;
             if (isH && !['edge-right', 'edge-bottom', 'corner-br'].includes(resizeTarget)) resizeTarget = null;
         }
@@ -1347,10 +1283,11 @@ function getCartesianHoverTarget(e) {
 
 function handleCartesianDown(e) {
     if (!State.options.cartesianMode) return;
+    Motion.stopGlide(State.view, State.inputs);
 
     let hoverBox = null;
     document.querySelectorAll('.cartesian-box').forEach(b => {
-        if (b.classList.contains('hidden')) return;
+        if (b.classList.contains('gone')) return;
         const rect = b.getBoundingClientRect();
         if (e.clientX >= rect.left && e.clientX <= rect.right &&
             e.clientY >= rect.top && e.clientY <= rect.bottom) {
@@ -1626,10 +1563,7 @@ function handleCartesianDblClick(e) {
     if (hover && hover.type === 'resize') {
         const isFg = hover.box === 'cartesian-box-fg';
         const boxKey = isFg ? 'fg' : 'h';
-        State.cartesianDimensions[boxKey].w = 220;
-        State.cartesianDimensions[boxKey].h = 220;
-        State.cartesianDimensions.isCustom = (State.cartesianDimensions.fg.w !== 220 || State.cartesianDimensions.h.w !== 220);
-        applyCartesianDimensions();
+        resetGraphs(boxKey);
     }
 }
 
@@ -1669,8 +1603,8 @@ function handleCartesianTouchDown(e) {
         State.cartPinchState.initialOffsetY = State.view[isFg ? 'offsetOut' : 'offsetComp'];
 
         const rect = box.getBoundingClientRect();
-        State.cartPinchState.centerX = ((t1.clientX + t2.clientX) / 2) - rect.left;
-        State.cartPinchState.centerY = ((t1.clientY + t2.clientY) / 2) - rect.top;
+        State.cartPinchState.centerX = ((t1.clientX + t2.clientX) / 2) - rect.left - box.clientLeft;
+        State.cartPinchState.centerY = ((t1.clientY + t2.clientY) / 2) - rect.top - box.clientTop;
     }
 }
 
@@ -1717,11 +1651,12 @@ function handleCartesianTouchMove(e) {
         const startScaleY = State.cartPinchState.initialScaleY;
         const startOffsetY = State.cartPinchState.initialOffsetY;
 
-        const w2 = box.clientWidth / 2;
-        const h2 = box.clientHeight / 2;
+        // The centre of the fingers in pixels of the axes: the graph shows the same interval in less room
+        const fromX = (State.cartPinchState.centerX / box.clientWidth - 0.5) * stage.w;
+        const fromY = (0.5 - State.cartPinchState.centerY / box.clientHeight) * stage.w;
 
-        const logicX = (State.cartPinchState.centerX - w2 - startOffsetX) / startScaleX;
-        const logicY = (h2 - State.cartPinchState.centerY - startOffsetY) / startScaleY;
+        const logicX = (fromX - startOffsetX) / startScaleX;
+        const logicY = (fromY - startOffsetY) / startScaleY;
 
         let newScaleX = startScaleX * rX;
         let newScaleY = startScaleY * rY;
@@ -1732,10 +1667,10 @@ function handleCartesianTouchMove(e) {
         if (newScaleY > 1e15) newScaleY = 1e15;
 
         State.view[scaleKeyX] = newScaleX;
-        State.view[offsetKeyX] = State.cartPinchState.centerX - w2 - logicX * newScaleX;
+        State.view[offsetKeyX] = fromX - logicX * newScaleX;
 
         State.view[scaleKeyY] = newScaleY;
-        State.view[offsetKeyY] = h2 - State.cartPinchState.centerY - logicY * newScaleY;
+        State.view[offsetKeyY] = fromY - logicY * newScaleY;
     }
 }
 
@@ -1751,7 +1686,7 @@ function handleCartesianTouchUp(e) {
 // Interaction Handlers (Simplified for Plan implementation)
 function handlePointerDown(e) {
     if (e.button !== 0) return; // Left click only
-    Motion.stopGlide();
+    Motion.stopGlide(State.view, State.inputs);
     document.getElementById('hint-overlay').classList.add('gone');
     const rect = canvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
@@ -2256,10 +2191,9 @@ function handleWheel(e) {
 // Rendering
 
 const COLORS = {
-    dark: { text: '#e0e0e0', muted: '#8f889f', bg: '#0f0e15', panel: '#16141f', border: '#332f40', grid: '#454056', 'grid-faint': 'rgba(190,178,240,0.07)', outline: '#0f0e15', axis: '#8a839c', 'axis-moving': '#5b5568' },
-    light: { text: '#333333', muted: '#77737f', bg: '#ffffff', panel: '#ffffff', border: '#dcdae2', grid: '#b0adb8', 'grid-faint': 'rgba(40,30,80,0.06)', outline: '#ffffff', axis: '#8b8794', 'axis-moving': '#c0bdc8' }
+    dark: { text: '#e0e0e0', muted: '#8f889f', bg: '#0f0e15', panel: '#16141f', 'grid-faint': 'rgba(190,178,240,0.07)', axis: '#8a839c', 'axis-moving': '#5b5568', active: '#80e535' },
+    light: { text: '#333333', muted: '#77737f', bg: '#ffffff', panel: '#ffffff', 'grid-faint': 'rgba(40,30,80,0.07)', axis: '#8b8794', 'axis-moving': '#c0bdc8', active: '#3f9c12' }
 };
-const ACTIVE_GREEN = '#80e535';
 const getThemeColor = name => COLORS[State.options.darkMode ? 'dark' : 'light'][name] || name;
 
 // The canvas is drawn only when something has changed; when all is still, nothing runs.
@@ -2282,7 +2216,10 @@ function askFrame() {
 function frame(time) {
     frameAsked = false;
     if (introStart === null) return;
+    const { fg, h } = State.cartesianDimensions;
+    const resizing = Motion.gliding(fg) || Motion.gliding(h);
     Motion.step(time);
+    if (resizing) applyCartesianDimensions();
     if (dirty || Motion.busy()) {
         dirty = false;
         draw();
@@ -2299,13 +2236,11 @@ function axisLayout() {
     const top = Motion.get('graphs') * stage.graphs;
     const room = stage.h - top;
     const centerY = top + room / 2 + (State.view.offsetY || 0);
-    let { dist12, dist23 } = State.options;
-    if (!State.options.spacingSet) {
-        const span = mix(dist12, dist12 + dist23);
-        const fit = Math.max(0.3, Math.min(1.3, (room - 130) / span));
-        dist12 *= fit;
-        dist23 *= fit;
-    }
+    // The spacing that uses the room there is, or the one chosen by hand
+    const fit = Math.max(0.3, Math.min(1.3, (room - 100) / mix(150, 300))) * 150;
+    const free = Motion.get('free');
+    const dist12 = State.options.dist12 + (fit - State.options.dist12) * free;
+    const dist23 = State.options.dist23 + (fit - State.options.dist23) * free;
     return {
         numAxes: hasThirdAxis() ? 3 : 2,
         centerY, dist12, dist23,
@@ -2319,6 +2254,7 @@ function axisLayout() {
 function takeSpacing() {
     const { dist12, dist23 } = axisLayout();
     Object.assign(State.options, { dist12, dist23, spacingSet: true });
+    Motion.set('free', 0);
 }
 
 // Say where every moving value should be; Motion takes it there
@@ -2330,10 +2266,18 @@ function aimMotion() {
 
     const wait = introStart === null ? 0 : Math.max(0, introStart + 700 - performance.now());
     ['f', 'g'].forEach((k, i) => {
-        Motion.aim(k, startsAt(k) ? 1 : 0, { delay: wait + (wait ? i * 140 : 0), duration: wait ? 620 : 440 });
+        Motion.aim(k, startsAt(k) ? 1 : 0, { delay: wait + (wait ? i * 140 : 0), duration: wait ? 620 : undefined });
         Motion.aim(`samples_${k}`, State.functions[k].sampling && startsAt(k) ? 1 : 0, { delay: wait && wait + 400, duration: 700 });
     });
     Motion.aim('axes', 1, { duration: 1000 });
+    Motion.aim('free', State.options.spacingSet ? 0 : 1, { from: State.options.spacingSet ? 0 : 1 });
+    Motion.aim('linked', State.linkInputs ? 1 : 0, { from: State.linkInputs ? 1 : 0 });
+    Motion.aim('stretch', State.options.dragPanActive ? 1 : 0);
+    ['input', 'output', 'comp'].forEach(name => Motion.aim(`on_${name}`, isAxisActive(name) ? 1 : 0, { duration: 180 }));
+    const { hoverState, dragState, cartDragState } = State;
+    const held = cartDragState.active ? (cartDragState.type === 'input' ? cartDragState.target : null) : (cartDragState.hover?.type === 'input' ? cartDragState.hover.target : null);
+    const touched = [hoverState.target, dragState.target, held];
+    ['f', 'g'].forEach(k => Motion.aim(`hover_${k}`, touched.includes(k) || (State.linkInputs && !innerKey() && touched.some(Boolean)) ? 1 : 0, { duration: 180 }));
     Motion.aim('third', hasThirdAxis() ? 1 : 0, { delay: wait && wait / 2 });
     Motion.aim('graphs', State.options.cartesianMode ? 1 : 0);
 
@@ -2342,7 +2286,51 @@ function aimMotion() {
         shownLink = link;
         if (outer) Motion.set('link', 0);
     }
-    Motion.aim('link', hasThirdAxis() ? 1 : 0, { delay: hasThirdAxis() ? wait + 260 : 0, duration: hasThirdAxis() ? 520 : 200 });
+    Motion.aim('link', hasThirdAxis() ? 1 : 0, { delay: hasThirdAxis() ? wait + 200 : 0, duration: hasThirdAxis() ? undefined : 180 });
+}
+
+const linkedColor = () => mixColors(State.functions.f.color, State.functions.g.color);
+
+// What an axis measures: x, then f(x) and g(x), then h(f(x)) and h(g(x))
+function axisName(axis) {
+    if (axis === 'input') return [{ text: 'x', color: getThemeColor('text'), alpha: 1 }];
+    return ['f', 'g'].map(k => ({
+        text: axis === 'output' ? `${nameOf(k)}(x)` : `${nameOf(shownOuter || 'h')}(${nameOf(k)}(x))`,
+        color: axis === 'output' ? State.functions[k].color : secondColor(k),
+        alpha: Motion.get(k)
+    })).filter(part => part.alpha > 0).flatMap((part, i) => i ? [{ ...part, text: ' ' }, part] : [part]);
+}
+
+function drawName(context, name, x, y, font, alpha = 1) {
+    context.save();
+    context.font = font;
+    context.textAlign = 'left';
+    context.textBaseline = 'middle';
+    context.lineWidth = 4;
+    context.lineJoin = 'round';
+    context.strokeStyle = getThemeColor('bg');
+    name.forEach(part => {
+        context.globalAlpha = part.alpha * alpha;
+        context.strokeText(part.text, x, y);
+        context.fillStyle = part.color;
+        context.fillText(part.text, x, y);
+        x += context.measureText(part.text).width * part.alpha;
+    });
+    context.restore();
+}
+
+// The colour of an axis: green when it is the one that moves, a little green when it could
+function axisColor(name) {
+    return mixColors(getThemeColor('active'), getThemeColor('axis'), Math.max(Motion.get(`on_${name}`), 0.45 * Motion.get('stretch')));
+}
+
+// Two labels that would cover each other slide apart, and slide past each other when the points cross
+function apart(name, a, b, widthA, widthB, amount = 1) {
+    const room = (widthA + widthB) / 2 + 6;
+    const towards = Math.sign(b - a) || Motion.get(name) || 1;
+    Motion.aim(name, Math.sign(towards), { from: Math.sign(towards), duration: 260 });
+    const push = Math.max(0, room - Math.abs(b - a)) / 2 * amount * Motion.get(name);
+    return [a - push, b + push];
 }
 
 const secondColor = key => shownOuter === 'h' ? shadeColor(State.functions[key].color, 20) : State.functions[shownOuter].color;
@@ -2380,18 +2368,17 @@ function draw() {
     const inner = innerKey();
 
     // Axes
-    const thirdName = inner ? [`OUT ${nameOf(inner)} / IN ${nameOf(outer)}`, `OUT ${nameOf(outer)}`] : ['OUT 1 / IN 2', 'OUT 2'];
     const two = numAxes === 2;
-    drawAxis(y1, two || inner ? 'IN' : 'IN 1', view.scaleInput, isAxisActive('input'), view.offsetIn, isScrolled('in'), axes);
-    drawAxis(y2, two ? 'OUT' : thirdName[0], view.scaleF, isAxisActive('output'), view.offsetOut, isScrolled('out'), axes);
-    if (third > 0) drawAxis(y3, thirdName[1], view.scaleH, isAxisActive('comp'), view.offsetComp, isScrolled('comp'), Math.min(axes, third));
+    drawAxis(y1, 'input', view.scaleInput, view.offsetIn, isScrolled('in'), axes);
+    drawAxis(y2, 'output', view.scaleF, view.offsetOut, isScrolled('out'), axes);
+    if (third > 0) drawAxis(y3, 'comp', view.scaleH, view.offsetComp, isScrolled('comp'), Math.min(axes, third));
     drawSpacingHandle(layout);
 
     const shown = ['g', 'f'].filter(k => Motion.get(k) > 0);
     const active = ['g', 'f'].filter(startsAt);
     const linked = State.linkInputs && active.length === 2;
     const conn = options.compConnection;
-    const show12 = numAxes === 2 || conn !== '1_to_3';
+    const show12 = two || conn !== '1_to_3';
     const show23 = conn !== '1_to_3';
     const show13 = conn !== '2_to_3';
 
@@ -2405,6 +2392,7 @@ function draw() {
     });
 
     // Values, labels and their places
+    const brief = stage.w < (shown.length === 2 ? 760 : 380); // no room for the whole h(f(1)) = h(2) = 0.91
     const places = {};
     shown.forEach(key => {
         const text = getThemeColor('text');
@@ -2416,8 +2404,8 @@ function draw() {
 
         const p = places[key] = {
             inX, outX, color,
-            labelTop: linked && key === 'g' ? null : inText,
-            labelColor: linked ? mixColors(State.functions.f.color, State.functions.g.color) : color,
+            labelTop: inText,
+            labelColor: linked ? linkedColor() : color,
             labelBottom: options.fullLabels ? [
                 { text: nameOf(key), color }, { text: '(', color: text }, { text: inText, color }, { text: ') = ', color: text }, { text: outText, color }
             ] : outText
@@ -2434,15 +2422,31 @@ function draw() {
             const compColor = secondColor(key);
             p.outH = evalFunc(outer, outX);
             const compText = formatVal(p.outH, view.scaleH);
-            p.labelComp = options.fullLabels ? [
+            const last = [{ text: nameOf(outer), color: compColor }, { text: '(', color: text }, { text: outText, color }, { text: ') = ', color: text }, { text: compText, color: compColor }];
+            p.labelComp = !options.fullLabels ? compText : brief ? last : [
                 { text: nameOf(outer), color: compColor }, { text: '(', color: text }, { text: nameOf(key), color }, { text: '(', color: text }, { text: inText, color },
-                { text: ')) = ', color: text }, { text: nameOf(outer), color: compColor }, { text: '(', color: text }, { text: outText, color }, { text: ') = ', color: text },
-                { text: compText, color: compColor }
-            ] : compText;
+                { text: ')) = ', color: text }, ...last
+            ];
             p.widthComp = measureLabelWidth(ctx, p.labelComp);
             p.comp = labelX(logicXToPx(p.outH, view.scaleH, view.offsetComp), p.widthComp);
         }
     });
+
+    // Inputs above their axis, outputs below; side by side when they are close
+    const together = active.length === 2 || linked ? Motion.get('linked') : 0;
+    if (places.f && places.g) {
+        const { f, g } = places;
+        const both = Math.min(Motion.get('f'), Motion.get('g'));
+        [['in', 'widthIn', both * (1 - together)], ['out', 'widthOut', both], ['comp', 'widthComp', both * link]].forEach(([at, width, amount]) => {
+            if (isNaN(f[at] + g[at])) return;
+            [g[at], f[at]] = apart(`side_${at}`, g[at], f[at], g[width], f[width], amount);
+            const left = Math.min(g[at] - g[width] / 2, f[at] - f[width] / 2), right = Math.max(g[at] + g[width] / 2, f[at] + f[width] / 2);
+            const close = Math.abs(g[at] - f[at]) < (g[width] + f[width]) / 2 + 8;
+            const back = close ? Math.max(0, 6 - left) - Math.max(0, right - stage.w + 6) : 0;
+            g[at] += back;
+            f[at] += back;
+        });
+    }
 
     // Boxes of the second step
     ['f', 'g'].forEach(key => {
@@ -2465,22 +2469,16 @@ function draw() {
         const p = places[key];
         const grow = Motion.get(key);
         const split = linked ? (key === 'g' ? 'left' : 'right') : null;
-        const crowded = (at, width) => key === 'g' && places.f && places.f[at] !== undefined && Math.abs(places.g[at] - places.f[at]) < (places.g[width] + places.f[width]) / 2 + 10;
-        const touched = [State.hoverState.target, State.dragState.target];
-
         drawDynagraphPair(p.inX, p.outX, y1, y2, view.scaleInput, view.scaleF, view.offsetIn, view.offsetOut, p.color, true, false, {
             labelTop: p.labelTop, labelBottom: p.labelBottom, labelColor: p.labelColor, labelsToDraw: labels, splitMode: split,
-            anchorIn: crowded('in', 'widthIn') ? 'top' : 'bottom', labelOffsetIn: crowded('in', 'widthIn') ? 18 : -18,
-            anchorOut: crowded('out', 'widthOut') ? 'bottom' : 'top', labelOffsetOut: crowded('out', 'widthOut') ? -16 : 22,
-            isHovered: touched.includes(key) || (linked && touched.some(k => k === 'f' || k === 'g')),
-            skipLine: !show12, grow, pulse: 0
+            atIn: p.in, atOut: p.out, alphaIn: key === 'g' ? 1 - together : 1,
+            hover: Motion.get(`hover_${key}`), skipLine: !show12, grow, pulse: 0
         });
 
         if (!outer || link === 0 || grow < 1 || isNaN(p.outX)) return;
         const compColor = secondColor(key);
         const comp = {
-            parentColor: p.color, labelsToDraw: labels, labelBottom: p.labelComp, grow: link,
-            anchorOut: crowded('comp', 'widthComp') ? 'bottom' : 'top', labelOffsetOut: crowded('comp', 'widthComp') ? -16 : 22
+            parentColor: p.color, labelsToDraw: labels, labelBottom: p.labelComp, grow: link, atOut: p.comp
         };
         if (show23) drawDynagraphPair(p.outX, p.outH, y2, y3, view.scaleF, view.scaleH, view.offsetOut, view.offsetComp, compColor, true, true, { ...comp, pulse: 1 });
         if (show13) {
@@ -2489,16 +2487,20 @@ function draw() {
             });
         }
     });
+    drawName(ctx, axisName('input'), 12, y1 - 13, LABEL_FONT, axes);
+    drawName(ctx, axisName('output'), 12, y2 - 13, LABEL_FONT, axes);
+    if (third > 0 && outer) drawName(ctx, axisName('comp'), 12, y3 - 13, LABEL_FONT, Math.min(axes, third));
+    covers.length = 0;
     labels.forEach(fn => fn());
 
-    if (options.cartesianMode) renderCartesian();
-    const tune = document.getElementById('advanced-tune-options');
-    if (tune && !tune.classList.contains('hidden')) syncStateToLimitsUI();
+    if (Motion.get('graphs') > 0) Graphs.draw();
+    if (!document.getElementById('advanced-tune-options').classList.contains('gone')) syncStateToLimitsUI();
 }
 
 function isAxisActive(name) {
-    const cart = State.cartDragState;
-    if (cart.active && cart.type === 'axis') {
+    // The axis of a graph and the one of the dynagraph are the same: they light up together
+    const cart = State.cartDragState.active ? State.cartDragState : State.cartDragState.hover;
+    if (cart?.type === 'axis') {
         const pair = cart.box === 'cartesian-box-fg' ? ['input', 'output'] : ['output', 'comp'];
         if (name === pair[cart.target === 'axis-x' ? 0 : 1]) return true;
     }
@@ -2537,7 +2539,7 @@ function drawSpacingHandle({ numAxes, y1, y2, y3 }) {
         ctx.lineTo(x + 5, y - dir * 10);
     };
 
-    ctx.strokeStyle = ACTIVE_GREEN;
+    ctx.strokeStyle = getThemeColor('active');
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     if (target === 'pan') {
@@ -2552,6 +2554,7 @@ function drawSpacingHandle({ numAxes, y1, y2, y3 }) {
 // A light that runs along the arrows, from the input to the last output. It has its own canvas,
 // so the graph itself is not drawn again for it.
 const pulses = [];
+const covers = []; // the labels: the light goes under them
 let pulsesShown = false;
 function drawPulses(time) {
     const wanted = State.options.animations && !Motion.still() && pulses.length > 0;
@@ -2560,17 +2563,18 @@ function drawPulses(time) {
     pulsesShown = wanted;
     if (!wanted) return false;
 
-    const steps = 1 + Math.max(...pulses.map(p => p.step));
     const travel = 900;
-    const now = time % (steps * travel + 900);
+    const now = time % (3 * travel); // --beat in css/style.css
     pulseCtx.lineCap = 'round';
     pulseCtx.lineWidth = 2.5;
     pulses.forEach(p => {
         const t = (now - p.step * travel) / travel;
-        if (t <= 0 || t >= 1.25) return;
+        if (t <= 0 || t >= 1) return;
         const at = u => [p.x1 + (p.x2 - p.x1) * u, p.y1 + (p.y2 - p.y1) * u];
-        const [ax, ay] = at(Math.max(0, t - 0.25));
-        const [bx, by] = at(Math.min(1, t));
+        const glide = u => { const v = Math.max(0, Math.min(1, u)); return v * v * (3 - 2 * v); };
+        const [ax, ay] = at(glide((t - 0.18) / 0.82));
+        const [bx, by] = at(glide(t / 0.82));
+        if (ax === bx && ay === by) return;
         const light = pulseCtx.createLinearGradient(ax, ay, bx, by);
         light.addColorStop(0, withAlpha(p.color, 0));
         light.addColorStop(1, State.options.darkMode ? '#ffffff' : p.color);
@@ -2580,6 +2584,7 @@ function drawPulses(time) {
         pulseCtx.lineTo(bx, by);
         pulseCtx.stroke();
     });
+    covers.forEach(rect => pulseCtx.clearRect(...rect));
     return true;
 }
 
@@ -2598,15 +2603,19 @@ function calculateStep(logicWidth, pixelWidth) {
     return step;
 }
 
-function drawAxis(y, label, scale, isHovered = false, offset = 0, isScrolled = false, grow = 1) {
+// The number of a tick, with the digits that its step needs
+function tickText(value, step) {
+    if (!value) return '0';
+    if (step >= 1e5 || step < 1e-5) return power(Number(value.toPrecision(8)));
+    return value.toFixed(step >= 1 ? 0 : Math.max(0, -Math.floor(Math.log10(step) + 1e-9))).replace('-', '−');
+}
+
+function drawAxis(y, name, scale, offset, isScrolled = false, grow = 1) {
     const w = stage.w;
     const reach = w / 2 * grow;
     if (reach < 1) return;
 
-    let color = getThemeColor('axis');
-    if (isHovered) color = ACTIVE_GREEN;
-    else if (isScrolled) color = getThemeColor('axis-moving');
-    else if (State.options.dragPanActive) color = '#80e53588';
+    const color = isScrolled ? getThemeColor('axis-moving') : axisColor(name);
 
     ctx.save();
     ctx.globalAlpha = Math.min(1, grow * 1.5);
@@ -2621,7 +2630,6 @@ function drawAxis(y, label, scale, isHovered = false, offset = 0, isScrolled = f
     const startX = pxToLogicX(0, scale, offset);
     const endX = pxToLogicX(w, scale, offset);
     const step = calculateStep(endX - startX, w);
-    const decimals = step >= 1 ? 0 : Math.max(0, -Math.floor(Math.log10(step)));
     const near = px => Math.abs(px - w / 2) <= reach;
     const first = Math.floor(startX / step);
     const last = Math.ceil(endX / step);
@@ -2648,19 +2656,16 @@ function drawAxis(y, label, scale, isHovered = false, offset = 0, isScrolled = f
 
     ctx.globalAlpha = Math.min(1, grow * 1.5);
     ctx.font = '10px "Space Mono"';
-    ctx.fillStyle = isHovered ? ACTIVE_GREEN : getThemeColor('muted');
+    ctx.fillStyle = mixColors(getThemeColor('active'), getThemeColor('muted'), Motion.get(`on_${name}`));
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     for (let i = first; i <= last; i++) {
         const px = logicXToPx(i * step, scale, offset);
-        if (near(px)) ctx.fillText((i * step).toFixed(decimals), px, y + 9);
-    }
-
-    if (grow > 0.9) {
-        ctx.globalAlpha = (grow - 0.9) * 10;
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'bottom';
-        ctx.fillText(label, 12, y - 8);
+        if (!near(px)) continue;
+        const text = tickText(i * step, step);
+        const half = ctx.measureText(text).width / 2;
+        ctx.globalAlpha = Math.min(1, grow * 1.5) * Math.max(0, Math.min(1, (Math.min(px, w - px) - half) / 8)); // not cut at the border
+        ctx.fillText(text, px, y + 9);
     }
     ctx.restore();
 }
@@ -2677,21 +2682,24 @@ function measureLabelWidth(ctx, labelObj) {
 // Keep a label whole at the edges of the window; one that belongs to a point far outside goes with it
 function labelX(px, width) {
     const edge = width / 2 + 6;
-    if (px < 0 || px > stage.w || width > stage.w - 12) return px;
-    return Math.max(edge, Math.min(stage.w - edge, px));
+    if (width > stage.w - 12) return px;
+    if (px < edge) return edge + Math.min(0, px);
+    if (px > stage.w - edge) return stage.w - edge + Math.max(0, px - stage.w);
+    return px;
 }
 
 function drawLabelBox(ctx, labelObj, x, y, defaultColor, anchor = 'bottom', alpha = 1) {
     const segments = Array.isArray(labelObj) ? labelObj : [{ text: labelObj, color: defaultColor }];
     const w = measureLabelWidth(ctx, labelObj);
     const h = 22;
-    const bx = Math.round(labelX(x, w) - w / 2) + 0.5;
+    const bx = x - w / 2;
     const by = Math.round(anchor === 'bottom' ? y - h : y) + 0.5;
+    if (alpha > 0.5) covers.push([bx, by, w, h]);
 
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(bx, by, w, h, 3);
+    if (ctx.roundRect) ctx.roundRect(bx, by, w, h, 6);
     else ctx.rect(bx, by, w, h);
     ctx.fillStyle = getThemeColor('panel');
     ctx.fill();
@@ -2717,11 +2725,11 @@ function drawLabelBox(ctx, labelObj, x, y, defaultColor, anchor = 'bottom', alph
 }
 
 // Half a circle or a whole one: two linked inputs share the same point
-function dot(x, y, r, side = null) {
-    ctx.beginPath();
-    if (side === 'left') ctx.arc(x, y, r, Math.PI / 2, Math.PI * 1.5);
-    else if (side === 'right') ctx.arc(x, y, r, -Math.PI / 2, Math.PI / 2);
-    else ctx.arc(x, y, r, 0, Math.PI * 2);
+function dot(x, y, r, side = null, context = ctx) {
+    context.beginPath();
+    if (side === 'left') context.arc(x, y, r, Math.PI / 2, Math.PI * 1.5);
+    else if (side === 'right') context.arc(x, y, r, -Math.PI / 2, Math.PI / 2);
+    else context.arc(x, y, r, 0, Math.PI * 2);
 }
 
 function cross(x, y, s, side = null) {
@@ -2737,8 +2745,7 @@ function cross(x, y, s, side = null) {
 function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, offsetIn, offsetOut, color, isMain, isComp = false, opts = {}) {
     const {
         labelTop = null, labelBottom = null, labelColor = null, labelsToDraw = null,
-        labelOffsetIn = -18, labelOffsetOut = 22, anchorIn = 'bottom', anchorOut = 'top',
-        isHovered = false, parentColor = null, customAlpha = 1, splitMode = null, grow = 1, pulse = null,
+        atIn = null, atOut = null, alphaIn = 1, hover = 0, parentColor = null, customAlpha = 1, splitMode = null, grow = 1, pulse = null,
         skipLine = false, skipInputPoint = false
     } = opts;
 
@@ -2807,9 +2814,9 @@ function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, offsetI
             ctx.fillStyle = color;
             ctx.beginPath(); ctx.arc(pxIn, y1, radius, 0, Math.PI); ctx.fill();
         } else {
-            const ring = isHovered ? 15 : 12;
-            ctx.fillStyle = withAlpha(color, isHovered ? 0.32 : 0.18);
-            ctx.strokeStyle = withAlpha(color, isHovered ? 1 : 0.6);
+            const ring = 12 + 3 * hover;
+            ctx.fillStyle = withAlpha(color, 0.18 + 0.14 * hover);
+            ctx.strokeStyle = withAlpha(color, 0.6 + 0.4 * hover);
             ctx.lineWidth = 1;
             dot(pxIn, y1, ring * appear, splitMode); ctx.fill(); ctx.stroke();
             ctx.fillStyle = color;
@@ -2853,73 +2860,48 @@ function drawDynagraphPair(logicIn, logicOut, y1, y2, scaleIn, scaleOut, offsetI
 
     if (labelsToDraw) {
         labelsToDraw.push(() => {
-            if (labelTop) drawLabelBox(ctx, labelTop, pxIn, y1 + labelOffsetIn, labelColor || color, anchorIn, appear);
-            if (labelBottom && !undefinedHere && arrived > 0) drawLabelBox(ctx, labelBottom, pxOut, y2 + labelOffsetOut, color, anchorOut, arrived);
+            if (labelTop && alphaIn > 0) drawLabelBox(ctx, labelTop, atIn ?? pxIn, y1 - 18, labelColor || color, 'bottom', appear * alphaIn);
+            if (labelBottom && !undefinedHere && arrived > 0) drawLabelBox(ctx, labelBottom, atOut ?? pxOut, y2 + 22, color, 'top', arrived);
         });
     }
 }
 
+// The inputs to sample: every so many pixels of the first axis, or at the exact distance that was asked.
+// "every" takes only one in so many, for a smaller picture of the same axis.
+function sampleInputs(every = 1) {
+    const { samplingDensity, samplingExactInterval, samplingStartVal, samplingEndVal } = State.options;
+    const { scaleInput, offsetIn } = State.view;
+    const step = samplingExactInterval || 100 / samplingDensity / scaleInput * every;
+    const origin = samplingExactInterval ? samplingStartVal ?? 0 : 0;
+    const from = Math.max(pxToLogicX(0, scaleInput, offsetIn), samplingStartVal ?? -Infinity);
+    const to = Math.min(pxToLogicX(stage.w, scaleInput, offsetIn), samplingEndVal ?? Infinity);
+    const list = [];
+    for (let i = Math.ceil((from - origin) / step - 1e-6); origin + i * step <= to + step * 1e-6 && list.length < 3000; i++) {
+        list.push(Number((origin + i * step).toPrecision(12)));
+    }
+    return list;
+}
+
 function drawSamples(key, currentX, y1, y2, y3, scaleIn, scaleOut, scaleH, color, compColor, offsetIn, offsetOut, offsetComp) {
-    const density = State.options.samplingDensity;
-    const pixelsPerSample = 100 / density;
-    const w = stage.w;
-    const logicLeft = pxToLogicX(0, scaleIn, offsetIn);
-    const logicRight = pxToLogicX(w, scaleIn, offsetIn);
+    const { samplingDensity: density, sampleOpacity: customAlpha, compConnection: conn } = State.options;
+    const outer = Motion.get('third') > 0 ? shownOuter : null;
+    const rare = density >= 25 ? 5 : density >= 15 ? 4 : density >= 10 ? 3 : density >= 5 ? 2 : 1; // fewer crosses where there is no output
 
-    let step, startLogic;
-    if (State.options.samplingExactInterval !== null && State.options.samplingExactInterval > 0) {
-        step = State.options.samplingExactInterval;
-        const refStart = State.options.samplingStartVal !== null ? State.options.samplingStartVal : 0;
-        startLogic = refStart + Math.ceil((logicLeft - refStart) / step) * step;
-    } else {
-        step = Math.max(pixelsPerSample / scaleIn, 0.001);
-        startLogic = Math.floor(logicLeft / step) * step;
-    }
-    const outer = hasThirdAxis() ? outerKey() : null;
-    const conn = State.options.compConnection;
-
-    ctx.globalAlpha = 0.3;
-
-    let skipRate = 1;
-    if (density >= 25) skipRate = 5;
-    else if (density >= 15) skipRate = 4;
-    else if (density >= 10) skipRate = 3;
-    else if (density >= 5) skipRate = 2;
-
-    let i = 0;
-    let maxLogic = logicRight;
-    if (State.options.samplingEndVal !== null && State.options.samplingEndVal < logicRight) {
-        maxLogic = State.options.samplingEndVal;
-    }
     // The samples spread out from the point when they are switched on
-    const spread = Motion.get(`samples_${key}`) * (logicRight - logicLeft);
-    for (let x = startLogic; x <= maxLogic; x += step) {
-        i++;
-        if (Math.abs(x - currentX) > spread) continue;
-        if (Math.abs(x - currentX) < 0.001) continue;
+    const spread = Motion.get(`samples_${key}`) * stage.w / scaleIn;
+    const second = customAlpha * Motion.get('link');
+    sampleInputs().forEach((x, i) => {
+        if (Math.abs(x - currentX) > spread) return;
+        const out = evalFunc(key, x);
+        if (isNaN(out) && i % rare) return;
+        drawDynagraphPair(x, out, y1, y2, scaleIn, scaleOut, offsetIn, offsetOut, color, false, false, { customAlpha, skipLine: hasThirdAxis() && conn === '1_to_3' });
 
-        const evalX = Math.round(x * 1e7) / 1e7;
-        const out = evalFunc(key, evalX);
-        if (isNaN(out) && skipRate > 1 && i % skipRate !== 0) continue;
-
-        const show12 = !outer || (conn === '2_to_3' || conn === 'both');
-        drawDynagraphPair(x, out, y1, y2, scaleIn, scaleOut, offsetIn, offsetOut, color, false, false, { customAlpha: State.options.sampleOpacity, skipLine: !show12 });
-
-        // draw h sample if enabled
-        if (outer && !isNaN(out)) {
-            const evalOut = Math.round(out * 1e7) / 1e7;
-            const hOut = evalFunc(outer, evalOut);
-            if (isNaN(hOut) && skipRate > 1 && i % skipRate !== 0) continue;
-
-            if (conn === '2_to_3' || conn === 'both') {
-                drawDynagraphPair(out, hOut, y2, y3, scaleOut, scaleH, offsetOut, offsetComp, compColor, false, true, { customAlpha: State.options.sampleOpacity, parentColor: color });
-            }
-            if (conn === '1_to_3' || conn === 'both') {
-                drawDynagraphPair(x, hOut, y1, y3, scaleIn, scaleH, offsetIn, offsetComp, color, false, false, { customAlpha: State.options.sampleOpacity });
-            }
-        }
-    }
-    ctx.globalAlpha = 1.0;
+        if (!outer || isNaN(out) || !second) return;
+        const last = evalFunc(outer, out);
+        if (isNaN(last) && i % rare) return;
+        if (conn !== '1_to_3') drawDynagraphPair(out, last, y2, y3, scaleOut, scaleH, offsetOut, offsetComp, compColor, false, true, { customAlpha: second });
+        if (conn !== '2_to_3') drawDynagraphPair(x, last, y1, y3, scaleIn, scaleH, offsetIn, offsetComp, color, false, false, { customAlpha: second });
+    });
 }
 
 function drawTraces(traceArray, y1, y2, y3, scaleIn, scaleOut, scaleH, color, compColor, key, offsetIn, offsetOut, offsetComp) {
@@ -2945,540 +2927,22 @@ function drawTraces(traceArray, y1, y2, y3, scaleIn, scaleOut, scaleH, color, co
     });
 }
 
-const formatVal = (v, scale = null) => {
-    if (isNaN(v)) return "NaN";
-    const absV = Math.abs(v);
-    if (absV === 0) return "0";
-
-    if (absV >= 1e6 || absV <= 1e-3) {
-        return v.toExponential(2);
-    }
-
-    let dec = 2;
-    if (scale && typeof canvas !== 'undefined' && canvas && typeof calculateStep !== 'undefined') {
-        const w = stage.w;
-        if (w > 0) {
-            const step = calculateStep(w / scale, w);
-            if (step < 1) {
-                const axisDec = Math.ceil(-Math.log10(step));
-                if (axisDec >= 2) dec = axisDec + 1;
-            }
-        }
-    }
-    return v.toFixed(dec);
-};
-
-function renderCartesian() {
-    const fgCanvas = document.getElementById('cartesian-canvas-fg');
-    const hCanvas = document.getElementById('cartesian-canvas-h');
-    if (!fgCanvas || !hCanvas) return;
-
-    const fgCtx = fgCanvas.getContext('2d');
-    const hCtx = hCanvas.getContext('2d');
-
-    const wFg = fgCanvas.clientWidth;
-    const hFg = fgCanvas.clientHeight;
-    const wH = hCanvas.clientWidth;
-    const hH = hCanvas.clientHeight;
-
-    fgCtx.clearRect(0, 0, wFg, hFg);
-    hCtx.clearRect(0, 0, wH, hH);
-
-    const dynaW = stage.w;
-
-    const minLogicX_fg = pxToLogicX(0, State.view.scaleInput, State.view.offsetIn);
-    const maxLogicX_fg = pxToLogicX(dynaW, State.view.scaleInput, State.view.offsetIn);
-    const minLogicY_fg = pxToLogicX(0, State.view.scaleF, State.view.offsetOut);
-    const maxLogicY_fg = pxToLogicX(dynaW, State.view.scaleF, State.view.offsetOut);
-
-    const minLogicX_h = pxToLogicX(0, State.view.scaleF, State.view.offsetOut);
-    const maxLogicX_h = pxToLogicX(dynaW, State.view.scaleF, State.view.offsetOut);
-    const minLogicY_h = pxToLogicX(0, State.view.scaleH, State.view.offsetComp);
-    const maxLogicY_h = pxToLogicX(dynaW, State.view.scaleH, State.view.offsetComp);
-
-    const logicToPxX = (logicX, minL, maxL, w) => ((logicX - minL) / (maxL - minL)) * w;
-    const logicToPxY = (logicY, minL, maxL, h) => h - ((logicY - minL) / (maxL - minL)) * h;
-
-    const drawCartesianAxes = (ctx, minX, maxX, minY, maxY, cw, ch, scaleX, scaleY) => {
-        if (cw <= 0 || ch <= 0) return;
-
-        const isHoverBox = State.cartDragState.hover && State.cartDragState.hover.type === 'axis' &&
-            ((ctx === fgCtx && State.cartDragState.hover.box === 'cartesian-box-fg') ||
-                (ctx === hCtx && State.cartDragState.hover.box === 'cartesian-box-h'));
-
-        const isDragBox = State.cartDragState.active && State.cartDragState.type === 'axis' &&
-            ((ctx === fgCtx && State.cartDragState.box === 'cartesian-box-fg') ||
-                (ctx === hCtx && State.cartDragState.box === 'cartesian-box-h'));
-
-        let hoverX = (isHoverBox && State.cartDragState.hover.target === 'axis-x') ||
-            (isDragBox && State.cartDragState.target === 'axis-x');
-        let hoverY = (isHoverBox && State.cartDragState.hover.target === 'axis-y') ||
-            (isDragBox && State.cartDragState.target === 'axis-y');
-
-        if (State.dragState.active && State.dragState.axisTarget) {
-            const dt = State.dragState.axisTarget;
-            if (ctx === fgCtx) {
-                if (dt === 'input' || dt === 'in_out' || dt === 'all') hoverX = true;
-                if (dt === 'output' || dt === 'in_out' || dt === 'out_comp' || dt === 'all') hoverY = true;
-            } else if (ctx === hCtx) {
-                if (dt === 'output' || dt === 'in_out' || dt === 'out_comp' || dt === 'all') hoverX = true;
-                if (dt === 'comp' || dt === 'out_comp' || dt === 'all') hoverY = true;
-            }
-        }
-
-        const y0 = logicToPxY(0, minY, maxY, ch);
-        const x0 = logicToPxX(0, minX, maxX, cw);
-
-        // Grid
-        const stepX = calculateStep(maxX - minX, cw);
-        const startTickX = Math.floor(minX / stepX) * stepX;
-        const stepY = calculateStep(maxY - minY, ch);
-        const startTickY = Math.floor(minY / stepY) * stepY;
-
-        ctx.beginPath();
-        ctx.strokeStyle = getThemeColor('grid-faint');
-        ctx.lineWidth = 1;
-        for (let x = startTickX; x <= maxX; x += stepX) {
-            const px = logicToPxX(x, minX, maxX, cw);
-            ctx.moveTo(px, 0); ctx.lineTo(px, ch);
-        }
-        for (let y = startTickY; y <= maxY; y += stepY) {
-            const py = logicToPxY(y, minY, maxY, ch);
-            ctx.moveTo(0, py); ctx.lineTo(cw, py);
-        }
-        ctx.stroke();
-
-        // Main Axes
-        const axisColorX = hoverX ? '#80e535' : (State.options.dragPanActive ? 'rgba(128, 229, 53, 0.4)' : getThemeColor('grid'));
-        const axisColorY = hoverY ? '#80e535' : (State.options.dragPanActive ? 'rgba(128, 229, 53, 0.4)' : getThemeColor('grid'));
-
-        ctx.lineWidth = 1;
-        if (0 >= minY && 0 <= maxY) {
-            ctx.beginPath();
-            ctx.strokeStyle = axisColorX;
-            ctx.moveTo(0, y0); ctx.lineTo(cw, y0);
-            ctx.stroke();
-        }
-        if (0 >= minX && 0 <= maxX) {
-            ctx.beginPath();
-            ctx.strokeStyle = axisColorY;
-            ctx.moveTo(x0, 0); ctx.lineTo(x0, ch);
-            ctx.stroke();
-        }
-
-        // Ticks and numbers
-        const clamp = (v, max) => Math.max(0, Math.min(max, v));
-        const y0_c = clamp(y0, ch);
-        const x0_c = clamp(x0, cw);
-
-        ctx.font = '10px "Space Mono"';
-
-        ctx.beginPath();
-        ctx.strokeStyle = axisColorX;
-        ctx.lineWidth = 1;
-        for (let x = startTickX; x <= maxX; x += stepX) {
-            if (Math.abs(x) < 1e-9) continue;
-            const px = logicToPxX(x, minX, maxX, cw);
-            ctx.moveTo(px, y0_c - 4); ctx.lineTo(px, y0_c + 4);
-
-            ctx.textAlign = 'center';
-            if (y0_c >= ch - 15) { // off bottom
-                ctx.textBaseline = 'bottom';
-                const str = formatVal(x, scaleX);
-                ctx.stroke();
-                ctx.lineWidth = 3; ctx.strokeStyle = getThemeColor('outline'); ctx.strokeText(str, px, y0_c - 6);
-                ctx.fillStyle = hoverX ? '#80e535' : getThemeColor('text'); ctx.fillText(str, px, y0_c - 6);
-            } else {
-                ctx.textBaseline = 'top';
-                const str = formatVal(x, scaleX);
-                ctx.stroke();
-                ctx.lineWidth = 3; ctx.strokeStyle = getThemeColor('outline'); ctx.strokeText(str, px, y0_c + 6);
-                ctx.fillStyle = hoverX ? '#80e535' : getThemeColor('text'); ctx.fillText(str, px, y0_c + 6);
-            }
-            ctx.beginPath(); ctx.strokeStyle = axisColorX; ctx.lineWidth = 1;
-        }
-
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.strokeStyle = axisColorY;
-        ctx.lineWidth = 1;
-
-        for (let y = startTickY; y <= maxY; y += stepY) {
-            if (Math.abs(y) < 1e-9) continue;
-            const py = logicToPxY(y, minY, maxY, ch);
-            ctx.moveTo(x0_c - 4, py); ctx.lineTo(x0_c + 4, py);
-
-            ctx.textBaseline = 'middle';
-            if (x0_c <= 15) { // off left
-                ctx.textAlign = 'left';
-                const str = formatVal(y, scaleY);
-                ctx.stroke();
-                ctx.lineWidth = 3; ctx.strokeStyle = getThemeColor('outline'); ctx.strokeText(str, x0_c + 6, py);
-                ctx.fillStyle = hoverY ? '#80e535' : getThemeColor('text'); ctx.fillText(str, x0_c + 6, py);
-            } else {
-                ctx.textAlign = 'right';
-                const str = formatVal(y, scaleY);
-                ctx.stroke();
-                ctx.lineWidth = 3; ctx.strokeStyle = getThemeColor('outline'); ctx.strokeText(str, x0_c - 6, py);
-                ctx.fillStyle = hoverY ? '#80e535' : getThemeColor('text'); ctx.fillText(str, x0_c - 6, py);
-            }
-            ctx.beginPath(); ctx.strokeStyle = axisColorY; ctx.lineWidth = 1;
-        }
-    };
-
-    drawCartesianAxes(fgCtx, minLogicX_fg, maxLogicX_fg, minLogicY_fg, maxLogicY_fg, wFg, hFg, State.view.scaleInput, State.view.scaleF);
-    if (hasThirdAxis()) {
-        drawCartesianAxes(hCtx, minLogicX_h, maxLogicX_h, minLogicY_h, maxLogicY_h, wH, hH, State.view.scaleF, State.view.scaleH);
-    }
-
-    const drawArrowHead = (ctx, x, y, dx, dy, size = 6) => {
-        const angle = Math.atan2(dy, dx);
-        ctx.moveTo(x, y);
-        ctx.lineTo(x - size * Math.cos(angle - Math.PI / 6), y - size * Math.sin(angle - Math.PI / 6));
-        ctx.lineTo(x - size * Math.cos(angle + Math.PI / 6), y - size * Math.sin(angle + Math.PI / 6));
-        ctx.closePath();
-    };
-
-    const drawCartesianPoint = (ctx, logicX, logicY, minX, maxX, minY, maxY, cw, ch, color, isDashed = false, labelsToDraw = null, isComp = false, splitMode = null, labelColor = null, scaleX = null, scaleY = null, funcKey = null) => {
-        if (isNaN(logicX)) return;
-        const px = logicToPxX(logicX, minX, maxX, cw);
-
-        const y0 = logicToPxY(0, minY, maxY, ch);
-        const x0 = logicToPxX(0, minX, maxX, cw);
-
-        const clamp = (v, max) => Math.max(0, Math.min(max, v));
-        const y0_c = clamp(y0, ch);
-        const x0_c = clamp(x0, cw);
-
-        let py;
-        if (!isNaN(logicY)) {
-            py = logicToPxY(logicY, minY, maxY, ch);
-            ctx.strokeStyle = color;
-            ctx.globalAlpha = 0.5;
-            if (isDashed) ctx.setLineDash([5, 5]);
-            ctx.beginPath();
-            ctx.moveTo(px, y0); ctx.lineTo(px, py); ctx.lineTo(x0, py);
-            ctx.stroke();
-
-            ctx.setLineDash([]);
-
-            const isHovered = State.cartDragState.hover && State.cartDragState.hover.type === 'input' && State.cartDragState.hover.target === funcKey;
-            const isDragging = State.cartDragState.active && State.cartDragState.type === 'input' && State.cartDragState.target === funcKey;
-            const isActive = isHovered || isDragging;
-
-            // Draw Input point outline (Halo)
-            if (!isComp) {
-                ctx.fillStyle = color;
-                ctx.globalAlpha = isActive ? 0.4 : 0.2;
-                ctx.beginPath();
-                if (splitMode === 'left') {
-                    ctx.arc(px, y0_c, 7, Math.PI / 2, Math.PI * 1.5);
-                } else if (splitMode === 'right') {
-                    ctx.arc(px, y0_c, 7, -Math.PI / 2, Math.PI / 2);
-                } else {
-                    ctx.arc(px, y0_c, 7, 0, Math.PI * 2);
-                }
-                ctx.fill();
-
-                ctx.globalAlpha = 1.0;
-                ctx.strokeStyle = getThemeColor('outline');
-                ctx.lineWidth = 1.5;
-                ctx.stroke();
-            }
-
-            // Draw filled input point
-            ctx.globalAlpha = 1.0;
-            ctx.fillStyle = color;
-            ctx.beginPath();
-            if (splitMode === 'left') {
-                ctx.arc(px, y0_c, 3.5, Math.PI / 2, Math.PI * 1.5);
-            } else if (splitMode === 'right') {
-                ctx.arc(px, y0_c, 3.5, -Math.PI / 2, Math.PI / 2);
-            } else {
-                ctx.arc(px, y0_c, 3.5, 0, Math.PI * 2);
-            }
-            ctx.fill();
-
-            ctx.beginPath();
-            ctx.moveTo(px, y0);
-
-            // Draw arrow head at output axis
-            ctx.fillStyle = color;
-            ctx.globalAlpha = 1.0;
-            const dirX = Math.sign(x0 - px) || 1;
-            if (Math.abs(x0 - px) > 15) {
-                ctx.beginPath();
-                drawArrowHead(ctx, x0 - dirX * 4.5, py, dirX, 0, 6);
-                ctx.fill();
-            }
-
-            // Draw filled output point
-            ctx.fillStyle = color;
-            ctx.beginPath();
-            ctx.arc(x0, py, 3.5, 0, Math.PI * 2);
-            ctx.fill();
-
-            // Draw output point outline
-            ctx.strokeStyle = getThemeColor('outline');
-            ctx.lineWidth = 1.5;
-            ctx.beginPath();
-            ctx.arc(x0, py, 4.25, 0, Math.PI * 2);
-            ctx.stroke();
-        } else {
-            // Out of domain
-            ctx.strokeStyle = color;
-            ctx.lineWidth = 2;
-            ctx.globalAlpha = 1.0;
-
-            if (isComp) {
-                ctx.beginPath();
-                ctx.arc(px, y0_c, 3.5, 0, Math.PI * 2);
-                ctx.fillStyle = getThemeColor('bg');
-                ctx.fill();
-                ctx.stroke();
-            }
-
-            const s = 3;
-            ctx.lineWidth = isComp ? 1 : 2;
-            if (splitMode === 'left') {
-                ctx.beginPath();
-                ctx.moveTo(px - s, y0_c - s); ctx.lineTo(px, y0_c);
-                ctx.moveTo(px, y0_c); ctx.lineTo(px - s, y0_c + s);
-                ctx.stroke();
-            } else if (splitMode === 'right') {
-                ctx.beginPath();
-                ctx.moveTo(px + s, y0_c - s); ctx.lineTo(px, y0_c);
-                ctx.moveTo(px, y0_c); ctx.lineTo(px + s, y0_c + s);
-                ctx.stroke();
-            } else {
-                ctx.beginPath();
-                ctx.moveTo(px - s, y0_c - s); ctx.lineTo(px + s, y0_c + s);
-                ctx.moveTo(px + s, y0_c - s); ctx.lineTo(px - s, y0_c + s);
-                ctx.stroke();
-            }
-
-            if (labelsToDraw) {
-                labelsToDraw.push(() => {
-                    if (splitMode !== 'left') {
-                        const strX = formatVal(logicX, scaleX);
-                        ctx.font = 'bold 12px "Space Mono"';
-                        ctx.textAlign = 'center';
-                        ctx.textBaseline = 'bottom';
-
-                        ctx.strokeStyle = getThemeColor('outline');
-                        ctx.lineWidth = 3;
-                        ctx.strokeText(strX, px, y0_c - 10);
-                        ctx.fillStyle = labelColor || color;
-                        ctx.fillText(strX, px, y0_c - 10);
-                    }
-                });
-            }
-            return;
-        }
-
-        if (labelsToDraw) {
-            labelsToDraw.push(() => {
-                const isUp = py < y0_c;
-
-                if (splitMode !== 'left') {
-                    const strX = formatVal(logicX, scaleX);
-                    ctx.font = 'bold 12px "Space Mono"';
-                    ctx.textAlign = 'center';
-                    ctx.textBaseline = isUp ? 'top' : 'bottom';
-
-                    ctx.strokeStyle = getThemeColor('outline');
-                    ctx.lineWidth = 3;
-                    ctx.strokeText(strX, px, y0_c + (isUp ? 10 : -10));
-                    ctx.fillStyle = labelColor || color;
-                    ctx.fillText(strX, px, y0_c + (isUp ? 10 : -10));
-                }
-
-                const isRight = px > x0_c;
-                const strY = formatVal(logicY, scaleY);
-                ctx.font = 'bold 12px "Space Mono"';
-                ctx.textAlign = isRight ? 'right' : 'left';
-                ctx.textBaseline = 'middle';
-
-                let textY = py;
-                if (textY < 15) textY = 15;
-                if (textY > ch - 15) textY = ch - 15;
-
-                ctx.strokeStyle = getThemeColor('outline');
-                ctx.lineWidth = 3;
-                ctx.strokeText(strY, x0_c + (isRight ? -10 : 10), textY);
-                ctx.fillStyle = color;
-                ctx.fillText(strY, x0_c + (isRight ? -10 : 10), textY);
-            });
-        }
-    };
-
-    const drawCartTraces = (traces, ctx, minX, maxX, minY, maxY, cw, ch, color, isDashed = false) => {
-        if (!traces) return;
-        const clamp = (v, max) => Math.max(0, Math.min(max, v));
-        const y0_c = clamp(logicToPxY(0, minY, maxY, ch), ch);
-        const x0_c = clamp(logicToPxX(0, minX, maxX, cw), cw);
-
-        traces.forEach((t, idx) => {
-            const px = logicToPxX(t.in, minX, maxX, cw);
-            const alphaRatio = (idx / (traces.length - 1 || 1));
-
-            if (!isNaN(t.out)) {
-                const py = logicToPxY(t.out, minY, maxY, ch);
-
-                ctx.strokeStyle = color;
-                ctx.globalAlpha = 0.2 * alphaRatio;
-                if (isDashed) ctx.setLineDash([4, 4]);
-                ctx.beginPath();
-                ctx.moveTo(px, y0_c); ctx.lineTo(px, py); ctx.lineTo(x0_c, py);
-                ctx.stroke();
-
-                ctx.setLineDash([]);
-
-                ctx.fillStyle = color;
-                ctx.globalAlpha = 0.5 * alphaRatio;
-                ctx.beginPath();
-                ctx.arc(px, py, 1.0, 0, Math.PI * 2);
-                ctx.fill();
-            } else {
-                ctx.strokeStyle = color;
-                ctx.globalAlpha = 0.5 * alphaRatio;
-                ctx.lineWidth = 1;
-                const s = 1.5;
-                ctx.beginPath();
-                ctx.moveTo(px - s, y0_c - s); ctx.lineTo(px + s, y0_c + s);
-                ctx.moveTo(px + s, y0_c - s); ctx.lineTo(px - s, y0_c + s);
-                ctx.stroke();
-            }
-        });
-        ctx.globalAlpha = 1.0;
-    };
-
-    const drawCartSamples = (key, ctx, minX, maxX, minY, maxY, cw, ch, color, isDashed = false, innerKey = null, innerMin = null, innerMax = null) => {
-        const density = State.options.samplingDensity;
-        const pixelsPerSample = 100 / density;
-
-        let sampleMin = minX;
-        let sampleMax = maxX;
-        if (State.options.samplingEndVal !== null) {
-            sampleMax = State.options.samplingEndVal;
-        }
-        let sampleCw = cw;
-        if (innerKey) {
-            sampleMin = innerMin;
-            sampleMax = innerMax;
-            sampleCw = document.getElementById('cartesian-box-fg').clientWidth;
-        }
-
-        let step, startT;
-        if (State.options.samplingExactInterval !== null && State.options.samplingExactInterval > 0) {
-            step = State.options.samplingExactInterval;
-            const refStart = State.options.samplingStartVal !== null ? State.options.samplingStartVal : 0;
-            startT = refStart + Math.ceil((sampleMin - refStart) / step) * step;
-        } else {
-            step = Math.max((sampleMax - sampleMin) / sampleCw * pixelsPerSample, 0.001);
-            startT = sampleMin;
-        }
-
-        const clamp = (v, max) => Math.max(0, Math.min(max, v));
-        const y0_c = clamp(logicToPxY(0, minY, maxY, ch), ch);
-        const x0_c = clamp(logicToPxX(0, minX, maxX, cw), cw);
-
-        const sampleRadius = density > 25 ? 1 : (density > 15 ? 1.5 : (density > 8 ? 2 : 3));
-        let skipRate = 1;
-        if (density >= 25) skipRate = 5;
-        else if (density >= 15) skipRate = 4;
-        else if (density >= 10) skipRate = 3;
-        else if (density >= 5) skipRate = 2;
-
-        let i = 0;
-        for (let t = startT; t <= sampleMax; t += step) {
-            i++;
-            const evalT = Math.round(t * 1e7) / 1e7;
-
-            let evalX = evalT;
-            if (innerKey) {
-                evalX = evalFunc(innerKey, evalT);
-                if (isNaN(evalX)) continue; // skip if inner function is undefined
-            }
-
-            const out = evalFunc(key, evalX);
-            const px = logicToPxX(evalX, minX, maxX, cw);
-            if (!isNaN(out)) {
-                const py = logicToPxY(out, minY, maxY, ch);
-
-                ctx.strokeStyle = color;
-                ctx.globalAlpha = 0.4 * State.options.sampleOpacity;
-                if (isDashed) ctx.setLineDash([4, 4]);
-                ctx.beginPath();
-                ctx.moveTo(px, y0_c); ctx.lineTo(px, py); ctx.lineTo(x0_c, py);
-                ctx.stroke();
-
-                ctx.setLineDash([]);
-
-                ctx.fillStyle = color;
-                ctx.globalAlpha = 1.0 * State.options.sampleOpacity; // less transparent so it mixes nicely
-                ctx.beginPath();
-                ctx.arc(px, py, sampleRadius, 0, Math.PI * 2);
-                ctx.fill();
-            } else {
-                if (skipRate > 1 && i % skipRate !== 0) continue;
-                ctx.strokeStyle = color;
-                ctx.globalAlpha = 1.0 * State.options.sampleOpacity;
-                ctx.lineWidth = 1.5;
-                const s = 1.0;
-                ctx.beginPath();
-                ctx.moveTo(px - s, y0_c - s); ctx.lineTo(px + s, y0_c + s);
-                ctx.moveTo(px + s, y0_c - s); ctx.lineTo(px - s, y0_c + s);
-                ctx.stroke();
-            }
-        }
-        ctx.globalAlpha = 1.0;
-    };
-
-    const activeKeys = ['g', 'f'].filter(startsAt);
-
-    activeKeys.forEach(key => {
-        const color = State.functions[key].color;
-        if (State.functions[key].sampling) drawCartSamples(key, fgCtx, minLogicX_fg, maxLogicX_fg, minLogicY_fg, maxLogicY_fg, wFg, hFg, color, false);
-        if (State.functions[key].trace) drawCartTraces(State.traces[key], fgCtx, minLogicX_fg, maxLogicX_fg, minLogicY_fg, maxLogicY_fg, wFg, hFg, color, false);
-    });
-
-    if (hasThirdAxis()) {
-        activeKeys.forEach(key => {
-            const compColor = secondColor(key);
-            if (State.functions[key].sampling) drawCartSamples(outerKey(), hCtx, minLogicX_h, maxLogicX_h, minLogicY_h, maxLogicY_h, wH, hH, compColor, false, key, minLogicX_fg, maxLogicX_fg);
-            if (State.functions[key].trace) drawCartTraces(State.traces[`h_${key}`], hCtx, minLogicX_h, maxLogicX_h, minLogicY_h, maxLogicY_h, wH, hH, compColor, false);
-        });
-    }
-
-    const cartLabels = [];
-
-    activeKeys.forEach(key => {
-        const color = State.functions[key].color;
-        const inX = State.inputs[key];
-        const outY = evalFunc(key, inX);
-        let splitMode = null;
-        let labelColor = null;
-        if (State.linkInputs && activeKeys.length === 2) {
-            splitMode = key === 'g' ? 'left' : 'right';
-            if (key === 'f') {
-                labelColor = mixColors(State.functions.f.color, State.functions.g.color);
-            }
-        }
-        drawCartesianPoint(fgCtx, inX, outY, minLogicX_fg, maxLogicX_fg, minLogicY_fg, maxLogicY_fg, wFg, hFg, color, false, cartLabels, false, splitMode, labelColor, State.view.scaleInput, State.view.scaleF, key);
-    });
-
-    if (hasThirdAxis()) {
-        activeKeys.forEach(key => {
-            const inX = State.inputs[key];
-            const outY = evalFunc(key, inX);
-            const outH = evalFunc(outerKey(), outY);
-            const compColor = secondColor(key);
-            drawCartesianPoint(hCtx, outY, outH, minLogicX_h, maxLogicX_h, minLogicY_h, maxLogicY_h, wH, hH, compColor, false, cartLabels, true, null, null, State.view.scaleF, State.view.scaleH, null);
-        });
-    }
-
-    cartLabels.forEach(fn => fn());
+// 1.23·10⁷
+function power(v, digits) {
+    const [front, exponent] = v.toExponential(digits).split('e');
+    const small = [...exponent.replace('+', '')].map(c => c === '-' ? '⁻' : '⁰¹²³⁴⁵⁶⁷⁸⁹'[c]).join('');
+    return `${front}·10${small}`.replace('-', '−');
+}
+
+// A value with the digits that can be told apart at this zoom
+function formatVal(v, scale = null) {
+    if (isNaN(v)) return '—';
+    if (Math.abs(v) >= 1e6) return power(v, 2);
+    const step = scale && stage.w ? calculateStep(stage.w / scale, stage.w) : 1;
+    const digits = step < 0.1 ? Math.min(12, Math.ceil(-Math.log10(step)) + 1) : 2;
+    if (v && digits > 5 && Math.abs(v) < 1e-3) return power(v, 2);
+    const text = v.toFixed(digits);
+    return (Number(text) ? text : text.replace('-', '')).replace('-', '−');
 }
 
 document.addEventListener('DOMContentLoaded', init);
